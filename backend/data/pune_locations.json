@@ -4,7 +4,7 @@
     "name": "Ruby Hall Clinic",
     "category": "hospital",
     "query": "Ruby Hall Clinic Pune",
-    "osm_ref": null,
+    "osm_ref": "W53098668",
     "note": "Large private hospital; the metro station of the same name must NOT be picked"
   },
   {
@@ -12,29 +12,29 @@
     "name": "Jehangir Hospital",
     "category": "hospital",
     "query": "Jehangir Hospital Pune",
-    "osm_ref": null
+    "osm_ref": "W331500153"
   },
   {
     "key": "deenanath",
     "name": "Deenanath Mangeshkar Hospital",
     "category": "hospital",
     "query": "Deenanath Mangeshkar Hospital Pune",
-    "osm_ref": null
+    "osm_ref": "W207872391"
   },
   {
     "key": "sassoon",
     "name": "Sassoon General Hospital",
     "category": "hospital",
-    "query": "Sassoon General Hospital Pune",
-    "osm_ref": null,
-    "note": "Old government hospital; likely a poor-accessibility example"
+    "query": "Sassoon Hospital Pune",
+    "osm_ref": "N772571829",
+    "note": "Old government hospital; likely a poor-accessibility example; OSM name \"Sassoon Hospital\""
   },
   {
     "key": "phoenix",
     "name": "Phoenix Marketcity",
     "category": "mall",
     "query": "Phoenix Marketcity Pune",
-    "osm_ref": null,
+    "osm_ref": "W169256025",
     "note": "OSM names it Phoenix Avenue of Stars; the former name is the one most people know"
   },
   {
@@ -42,106 +42,108 @@
     "name": "Seasons Mall",
     "category": "mall",
     "query": "Seasons Mall Magarpatta Pune",
-    "osm_ref": null
+    "osm_ref": "N14017754255",
+    "note": "Pinned to the shop=mall node; plain search picks the landuse=commercial area"
   },
   {
     "key": "amanora",
     "name": "Amanora Mall",
     "category": "mall",
     "query": "Amanora Mall Pune",
-    "osm_ref": null
+    "osm_ref": "W224711846"
   },
   {
     "key": "kumar_pacific",
     "name": "Kumar Pacific Mall",
     "category": "mall",
     "query": "Kumar Pacific Mall Pune",
-    "osm_ref": null,
+    "osm_ref": "W168423947",
     "note": "Older mall; likely a weaker accessibility example"
   },
   {
     "key": "vaishali",
     "name": "Vaishali Restaurant",
     "category": "restaurant",
-    "query": "Vaishali Restaurant FC Road Pune",
-    "osm_ref": null
+    "query": "Vaishali Restaurant Pune",
+    "osm_ref": "N2273735910"
   },
   {
     "key": "goodluck",
     "name": "Cafe Good Luck",
     "category": "restaurant",
     "query": "Cafe Goodluck Deccan Pune",
-    "osm_ref": null
+    "osm_ref": "N1534457948"
   },
   {
     "key": "german_bakery",
     "name": "German Bakery",
     "category": "restaurant",
     "query": "German Bakery Koregaon Park Pune",
-    "osm_ref": null
+    "osm_ref": "N313785040"
   },
   {
     "key": "kayani",
     "name": "Kayani Bakery",
     "category": "restaurant",
-    "query": "Kayani Bakery Camp Pune",
-    "osm_ref": null
+    "query": "Kayani Bakery Pune",
+    "osm_ref": "N789695547"
   },
   {
     "key": "sppu",
     "name": "Savitribai Phule Pune University",
     "category": "college",
     "query": "Savitribai Phule Pune University",
-    "osm_ref": null
+    "osm_ref": "W995138926"
   },
   {
     "key": "fergusson",
     "name": "Fergusson College",
     "category": "college",
     "query": "Fergusson College Pune",
-    "osm_ref": null
+    "osm_ref": "W208180365"
   },
   {
     "key": "coep",
     "name": "COEP Technological University",
     "category": "college",
-    "query": "COEP Technological University Pune",
-    "osm_ref": null
+    "query": "College of Engineering Pune",
+    "osm_ref": "R3718263"
   },
   {
     "key": "symbiosis",
-    "name": "Symbiosis International University",
+    "name": "Symbiosis Institute of Management Studies",
     "category": "college",
-    "query": "Symbiosis International University Viman Nagar Pune",
-    "osm_ref": null
+    "query": "Symbiosis Institute of Management Studies Pune",
+    "osm_ref": "W235115299",
+    "note": "Replaces 'Symbiosis International University Viman Nagar', which has no matching OSM object"
   },
   {
     "key": "shaniwar_wada",
     "name": "Shaniwar Wada",
     "category": "tourist_attraction",
     "query": "Shaniwar Wada Pune",
-    "osm_ref": null
+    "osm_ref": "W1145089204"
   },
   {
     "key": "aga_khan",
     "name": "Aga Khan Palace",
     "category": "tourist_attraction",
     "query": "Aga Khan Palace Pune",
-    "osm_ref": null
+    "osm_ref": "W215998826"
   },
   {
     "key": "kelkar_museum",
     "name": "Raja Dinkar Kelkar Museum",
     "category": "tourist_attraction",
     "query": "Raja Dinkar Kelkar Museum Pune",
-    "osm_ref": null
+    "osm_ref": "W264281528"
   },
   {
-    "key": "sinhagad",
-    "name": "Sinhagad Fort",
+    "key": "lal_mahal",
+    "name": "Lal Mahal",
     "category": "tourist_attraction",
-    "query": "Sinhagad Fort Pune",
-    "osm_ref": null,
-    "note": "Hill fort with steep steps; a clear poor-accessibility example"
+    "query": "Lal Mahal Pune",
+    "osm_ref": "W217271037",
+    "note": "Replaces Sinhagad Fort, which lies outside the Pune search box (18.36 N)"
   }
 ]

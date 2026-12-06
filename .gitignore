@@ -23,3 +23,6 @@ backend/data/guidelines/*.pdf
 
 # pytest
 .pytest_cache/
+
+# raw evidence dumps from scripts/evidence_report.py (inspection only)
+backend/data/evidence_runs/
