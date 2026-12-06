@@ -137,13 +137,14 @@ def _build_osm_ref(result: dict) -> str | None:
     return f"{prefix}{osm_id}"
 
 
-def resolve_location(input: LocationResolutionInput) -> LocationResolutionOutput:
+def search_candidates(query: str) -> list[dict]:
+    """Nominatim's candidates (at most 5, best first) for a place name,
+    restricted to Pune. Raises requests exceptions on network failure."""
     nominatim_throttle.wait()
-
     response = requests.get(
         NOMINATIM_URL,
         params={
-            "q": input.query,
+            "q": query,
             "format": "jsonv2",
             "limit": 5,
             "addressdetails": 1,
@@ -154,7 +155,11 @@ def resolve_location(input: LocationResolutionInput) -> LocationResolutionOutput
         timeout=10,
     )
     response.raise_for_status()
-    results = response.json()
+    return response.json()
+
+
+def resolve_location(input: LocationResolutionInput) -> LocationResolutionOutput:
+    results = search_candidates(input.query)
 
     if not results:
         raise ValueError(f"Nominatim found no match for: {input.query!r} within Pune")

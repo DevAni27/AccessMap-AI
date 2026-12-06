@@ -66,7 +66,12 @@ def resolve_and_store(db: Session, query: str) -> tuple[LocationResolutionOutput
         raise ServiceError(404, str(e))
     except Exception as e:
         raise ServiceError(502, f"Location resolution failed: {e}")
+    return store_resolved(db, resolved)
 
+
+def store_resolved(db: Session, resolved: LocationResolutionOutput) -> tuple[LocationResolutionOutput, bool]:
+    """Store an already-resolved place unless it is stored already (same OSM
+    object, or same name within DUPLICATE_RADIUS_METERS). Returns (location, created)."""
     existing = find_by_osm_ref(db, resolved.osm_ref) or find_nearby_duplicate(db, resolved)
     if existing is not None:
         return to_output(existing), False

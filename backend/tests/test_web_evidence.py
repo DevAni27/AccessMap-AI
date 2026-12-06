@@ -121,7 +121,7 @@ def test_search_retries_after_random_failures(monkeypatch):
 
     calls = fake_ddgs(monkeypatch, behaviour)
     snippets, status = we.search_text_snippets(["Ruby Hall Clinic"])
-    assert status == "ok" and len(snippets) == 1 and len(calls) == 3
+    assert status == "ok" and len(snippets) == 1 and len(calls) == len(we.QUERY_TEMPLATES)
     assert all("Pune" in q and '"' not in q and " OR " not in q for q in calls)   # plain wordings
 
 
@@ -135,7 +135,7 @@ def test_search_uses_alternative_names_too(monkeypatch):
 def test_all_attempts_failing_is_unavailable_not_empty(monkeypatch):
     fake_ddgs(monkeypatch, lambda n, q: (_ for _ in ()).throw(NoResults("No results found.")))
     snippets, status = we.search_text_snippets(["Ruby Hall Clinic"])
-    assert snippets == [] and status.startswith("unavailable") and "3 search attempt(s)" in status
+    assert snippets == [] and status.startswith("unavailable") and "only 0 of 5 search attempt(s)" in status
 
 
 def test_results_without_accessibility_text_is_a_finding_not_a_failure(monkeypatch):
@@ -169,7 +169,28 @@ def test_a_failed_attempt_between_good_ones_does_not_lose_results(monkeypatch):
 
     fake_ddgs(monkeypatch, behaviour)
     snippets, status = we.search_text_snippets(["Ruby Hall Clinic"])
-    assert status == "ok" and len(snippets) == 2
+    assert status == "ok" and len(snippets) == we.MAX_SNIPPETS      # attempt 2 failed, 1/3/4 delivered
+
+
+def test_one_working_search_is_too_little_to_say_nothing_is_there(monkeypatch):
+    """The real Ruby Hall run: 1 search returned results, 2 failed."""
+    marketing = result("Ruby Hall Clinic Pune", "A premier multi-specialty hospital in Pune.", "https://x/pune")
+
+    def behaviour(n, q):
+        if n == 1:
+            return [marketing] * 5
+        raise NoResults("No results found.")
+
+    fake_ddgs(monkeypatch, behaviour)
+    snippets, status = we.search_text_snippets(["Ruby Hall Clinic"])
+    assert snippets == [] and status.startswith("unavailable") and "only 1 of 5" in status
+
+
+def test_two_working_searches_are_enough_to_call_it_a_finding(monkeypatch):
+    marketing = result("Ruby Hall Clinic Pune", "A premier multi-specialty hospital in Pune.", "https://x/pune")
+    fake_ddgs(monkeypatch, lambda n, q: [marketing] if n <= 2 else (_ for _ in ()).throw(NoResults("none")))
+    snippets, status = we.search_text_snippets(["Ruby Hall Clinic"])
+    assert snippets == [] and status == "ok: nothing relevant in 2 results from 2 working search(es)"
 
 
 # ── fetch_web_evidence: sources and statuses ─────────────────────────────
@@ -183,7 +204,8 @@ def world(monkeypatch):
     state = {
         "object": {"extratags": {"wheelchair": "yes", "website": "https://x", "opening_hours": "24/7"},
                    "namedetails": {"name": "Ruby Hall Clinic", "alt_name": "Ruby Clinic Sassoon"}},
-        "images": ["https://upload.wikimedia.org/a.jpg"],
+        "images": ["https://upload.wikimedia.org/x/Ruby_Hall_Clinic.JPG?utm_source=commons"],
+        "category_images": None, "category_calls": [],
         "lookups": [], "reverse_calls": 0, "image_queries": [],
     }
 
@@ -203,6 +225,13 @@ def world(monkeypatch):
             raise state["images"]
         return state["images"]
 
+    def category_images(category, max_results=20):
+        state["category_calls"].append(category)
+        if isinstance(state["category_images"], Exception):
+            raise state["category_images"]
+        return state["category_images"] or []
+
+    monkeypatch.setattr(we, "_commons_category_images", category_images)
     monkeypatch.setattr(we, "_lookup_object", lookup)
     monkeypatch.setattr(we, "_reverse_geocode_tags", reverse)
     monkeypatch.setattr(we, "_search_commons_images", images)
@@ -261,3 +290,71 @@ def test_input_name_with_city_word_is_cleaned(world, monkeypatch):
     monkeypatch.setattr(we, "_ddgs_text", lambda q, n: queries.append(q) or [])
     we.fetch_web_evidence(make_input(name="Ruby Hall Clinic Pune"))
     assert all("Pune Pune" not in q for q in queries)
+
+
+# ── images ───────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("url,names,expected", [
+    ("https://u/x/Ruby_Hall_Clinic.JPG?utm_source=commons", ["Ruby Hall Clinic"], True),
+    ("https://u/x/Ruby_Hall_Clinic_entrance.png", ["Ruby Hall Clinic"], True),
+    ("https://u/x/Illuminated_signage_of_Ruby_Hall_Clinic_metro_station_in_Pune.jpg", ["Ruby Hall Clinic"], False),
+    ("https://u/x/Phoenix_Avenue_of_Stars_logos.png", ["Phoenix Avenue of Stars"], False),
+    ("https://u/x/Minister_at_the_Inauguration_Ruby_Hall.jpg", ["Ruby Hall Clinic"], False),
+    ("https://u/x/Ruby_Hall_floorplan.svg", ["Ruby Hall Clinic"], False),
+    ("https://u/x/Ruby_Hall_brochure.pdf", ["Ruby Hall Clinic"], False),
+    ("https://u/x/Unrelated_Temple_Pune.jpg", ["Ruby Hall Clinic"], False),         # name search: must match the name
+    ("https://u/x/Unrelated_Temple_Pune.jpg", None, True),                          # category member: trusted
+])
+def test_image_usability(url, names, expected):
+    assert we._is_usable_image(url, names) is expected
+
+
+def test_the_places_own_commons_category_is_preferred(world):
+    world["object"]["extratags"]["wikimedia_commons"] = "Category:Ruby Hall Clinic (Pune)"
+    world["category_images"] = ["https://u/x/Front_view.jpg", "https://u/x/Entrance.JPG", "https://u/x/Logo.png"]
+    out = we.fetch_web_evidence(make_input())
+    assert world["category_calls"] == ["Category:Ruby Hall Clinic (Pune)"]
+    assert out.image_urls == ["https://u/x/Front_view.jpg", "https://u/x/Entrance.JPG"]       # logo filtered out
+    assert world["image_queries"] == []                                                       # no loose name search needed
+    assert out.source_status["images"] == "ok (Commons category Category:Ruby Hall Clinic (Pune))"
+
+
+def test_empty_category_falls_back_to_name_search(world):
+    world["object"]["extratags"]["wikimedia_commons"] = "Category:Ruby Hall Clinic (Pune)"
+    world["category_images"] = []
+    out = we.fetch_web_evidence(make_input())
+    assert world["image_queries"] and out.image_urls and out.source_status["images"] == "ok (name search)"
+
+
+def test_commons_file_links_are_not_treated_as_categories(world):
+    world["object"]["extratags"]["wikimedia_commons"] = "File:Ruby_Hall.jpg"
+    we.fetch_web_evidence(make_input())
+    assert world["category_calls"] == []
+
+
+def test_name_search_results_that_do_not_match_the_name_are_dropped(world):
+    world["images"] = ["https://u/x/Illuminated_signage_of_Ruby_Hall_Clinic_metro_station.jpg",
+                       "https://u/x/Some_Other_Hospital.jpg", "https://u/x/Ruby_Hall_Clinic_2.jpg"]
+    out = we.fetch_web_evidence(make_input())
+    assert out.image_urls == ["https://u/x/Ruby_Hall_Clinic_2.jpg"]
+
+
+def test_only_junk_images_means_none_found_not_a_failure(world):
+    world["images"] = ["https://u/x/Ruby_Hall_Clinic_metro_station.jpg"]
+    out = we.fetch_web_evidence(make_input())
+    assert out.image_urls == [] and out.source_status["images"].startswith("ok: no usable photos")
+
+
+def test_category_lookup_failure_is_reported(world):
+    world["object"]["extratags"]["wikimedia_commons"] = "Category:Ruby Hall Clinic (Pune)"
+    world["category_images"] = TimeoutError("commons down")
+    out = we.fetch_web_evidence(make_input())
+    assert out.source_status["images"].startswith("unavailable")
+
+
+def test_osm_own_name_is_searched_when_our_name_differs(world):
+    """Curated name 'Phoenix Marketcity'; OSM's name is 'Phoenix Avenue of Stars'."""
+    world["object"]["namedetails"] = {"name": "Phoenix Avenue of Stars", "alt_name": "Phoenix Marketcity"}
+    world["images"] = []
+    we.fetch_web_evidence(make_input(name="Phoenix Marketcity"))
+    assert world["image_queries"] == ["Phoenix Marketcity", "Phoenix Avenue of Stars"]

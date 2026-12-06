@@ -1,0 +1,147 @@
+[
+  {
+    "key": "ruby_hall",
+    "name": "Ruby Hall Clinic",
+    "category": "hospital",
+    "query": "Ruby Hall Clinic Pune",
+    "osm_ref": null,
+    "note": "Large private hospital; the metro station of the same name must NOT be picked"
+  },
+  {
+    "key": "jehangir",
+    "name": "Jehangir Hospital",
+    "category": "hospital",
+    "query": "Jehangir Hospital Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "deenanath",
+    "name": "Deenanath Mangeshkar Hospital",
+    "category": "hospital",
+    "query": "Deenanath Mangeshkar Hospital Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "sassoon",
+    "name": "Sassoon General Hospital",
+    "category": "hospital",
+    "query": "Sassoon General Hospital Pune",
+    "osm_ref": null,
+    "note": "Old government hospital; likely a poor-accessibility example"
+  },
+  {
+    "key": "phoenix",
+    "name": "Phoenix Marketcity",
+    "category": "mall",
+    "query": "Phoenix Marketcity Pune",
+    "osm_ref": null,
+    "note": "OSM names it Phoenix Avenue of Stars; the former name is the one most people know"
+  },
+  {
+    "key": "seasons",
+    "name": "Seasons Mall",
+    "category": "mall",
+    "query": "Seasons Mall Magarpatta Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "amanora",
+    "name": "Amanora Mall",
+    "category": "mall",
+    "query": "Amanora Mall Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "kumar_pacific",
+    "name": "Kumar Pacific Mall",
+    "category": "mall",
+    "query": "Kumar Pacific Mall Pune",
+    "osm_ref": null,
+    "note": "Older mall; likely a weaker accessibility example"
+  },
+  {
+    "key": "vaishali",
+    "name": "Vaishali Restaurant",
+    "category": "restaurant",
+    "query": "Vaishali Restaurant FC Road Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "goodluck",
+    "name": "Cafe Goodluck",
+    "category": "restaurant",
+    "query": "Cafe Goodluck Deccan Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "german_bakery",
+    "name": "German Bakery",
+    "category": "restaurant",
+    "query": "German Bakery Koregaon Park Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "kayani",
+    "name": "Kayani Bakery",
+    "category": "restaurant",
+    "query": "Kayani Bakery Camp Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "sppu",
+    "name": "Savitribai Phule Pune University",
+    "category": "college",
+    "query": "Savitribai Phule Pune University",
+    "osm_ref": null
+  },
+  {
+    "key": "fergusson",
+    "name": "Fergusson College",
+    "category": "college",
+    "query": "Fergusson College Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "coep",
+    "name": "COEP Technological University",
+    "category": "college",
+    "query": "COEP Technological University Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "symbiosis",
+    "name": "Symbiosis International University",
+    "category": "college",
+    "query": "Symbiosis International University Viman Nagar Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "shaniwar_wada",
+    "name": "Shaniwar Wada",
+    "category": "tourist_attraction",
+    "query": "Shaniwar Wada Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "aga_khan",
+    "name": "Aga Khan Palace",
+    "category": "tourist_attraction",
+    "query": "Aga Khan Palace Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "kelkar_museum",
+    "name": "Raja Dinkar Kelkar Museum",
+    "category": "tourist_attraction",
+    "query": "Raja Dinkar Kelkar Museum Pune",
+    "osm_ref": null
+  },
+  {
+    "key": "sinhagad",
+    "name": "Sinhagad Fort",
+    "category": "tourist_attraction",
+    "query": "Sinhagad Fort Pune",
+    "osm_ref": null,
+    "note": "Hill fort with steep steps; a clear poor-accessibility example"
+  }
+]

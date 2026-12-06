@@ -61,7 +61,11 @@ QUERY_TEMPLATES = (
     "{name} Pune wheelchair accessible",
     "{name} Pune accessibility ramp lift disabled facilities",
     "{name} Pune wheelchair accessibility",
+    "{name} Pune facilities for disabled visitors",
+    "{name} Pune wheelchair ramp lift",
 )
+MIN_WORKING_SEARCHES = 2    # searches that must return results before "nothing relevant" is believed
+MAX_IMAGES = 5
 
 # "accessible"/"accessibility" alone are deliberately NOT keywords: far too
 # ambiguous ("easy accessibility for shoppers"). These are specific.
@@ -113,6 +117,11 @@ def _lookup_object(osm_ref: str) -> dict | None:
     return rows[0] if rows else None
 
 
+def lookup_object(osm_ref: str) -> dict | None:
+    """Public wrapper (the seed scripts use it): Nominatim's record of one OSM object."""
+    return _lookup_object(osm_ref)
+
+
 def _clean_name(name: str) -> str:
     """Drop the city word: our queries add it themselves."""
     return " ".join(re.sub(r"\bpune\b", " ", name, flags=re.IGNORECASE).split())
@@ -123,7 +132,7 @@ def _alternative_names(namedetails: dict, primary: str) -> list[str]:
     former name "Phoenix Marketcity" of "Phoenix Avenue of Stars"."""
     seen = {_clean_name(primary).casefold()}
     names: list[str] = []
-    for key in ("alt_name", "old_name", "short_name", "official_name", "name:en"):
+    for key in ("name", "alt_name", "old_name", "short_name", "official_name", "name:en"):
         for raw in str(namedetails.get(key) or "").split(";"):
             name = _clean_name(raw.strip())
             if len(name) >= 4 and name.casefold() not in seen:
@@ -185,14 +194,15 @@ def search_text_snippets(names: list[str], max_results: int = 5,
     found or the attempts run out. Returns (snippets, status):
 
       "ok"                          found relevant snippets
-      "ok: nothing relevant ..."    the search worked but no result mentioned
+      "ok: nothing relevant ..."    at least MIN_WORKING_SEARCHES searches
+                                    returned results but none mentioned
                                     accessibility at this place (a finding)
-      "unavailable: ..."            no attempt returned any result, so the
-                                    search itself probably failed
+      "unavailable: ..."            too few searches returned anything, so
+                                    the search itself probably failed
     """
     attempts = [(name, template) for template in QUERY_TEMPLATES for name in names][:max_attempts]
     kept: list[str] = []
-    raw_total = made = 0
+    raw_total = made = worked = 0
     last_error = "no results"
 
     for name, template in attempts:
@@ -207,6 +217,7 @@ def search_text_snippets(names: list[str], max_results: int = 5,
             print(f"[web_evidence] search attempt {made} failed: {last_error}")
             continue
         raw_total += len(results)
+        worked += bool(results)
         for result in results:
             if _is_relevant(result, names):
                 snippet = _snippet_text(result)
@@ -216,28 +227,47 @@ def search_text_snippets(names: list[str], max_results: int = 5,
     kept = kept[:MAX_SNIPPETS]
     if kept:
         return kept, "ok"
-    if raw_total:
-        return [], f"ok: nothing relevant in {raw_total} results from {made} search(es)"
-    return [], f"unavailable: no results from {made} search attempt(s) (last: {last_error})"
+    if worked >= min(MIN_WORKING_SEARCHES, len(attempts)):
+        return [], f"ok: nothing relevant in {raw_total} results from {worked} working search(es)"
+    return [], (f"unavailable: only {worked} of {made} search attempt(s) returned results "
+                f"(last error: {last_error}), too few to conclude there is nothing")
 
 
 # ── images ─────────────────────────────────────────────────────────────────
 
-def _search_commons_images(location_name: str, max_results: int = 5) -> list[str]:
-    """Search Wikimedia Commons' File: namespace for images of this
-    location and return their direct URLs. Raises on failure."""
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+# Words in a file name that mark a picture as useless for judging a place's
+# accessibility (or as a different object that merely shares its name).
+IMAGE_NAME_BLOCKLIST = {
+    "metro", "station", "logo", "logos", "inauguration", "minister", "map", "poster",
+    "flag", "signature", "portrait", "banner",
+}
+
+
+def _is_usable_image(url: str, names: list[str] | None = None) -> bool:
+    """A raster photo whose file name is not on the blocklist. With `names`
+    (name-search results) the file name must also contain a distinctive word
+    of one of them: Commons' full-text search matches loosely."""
+    filename = url.split("?")[0].rsplit("/", 1)[-1].lower()
+    if not filename.endswith(IMAGE_EXTENSIONS):
+        return False
+    words = set(re.findall(r"[a-z0-9]+", filename))
+    if words & IMAGE_NAME_BLOCKLIST:
+        return False
+    if names is None:
+        return True
+    for name in names:
+        distinctive = [w for w in re.findall(r"[a-z0-9]+", name.lower())
+                       if len(w) > 3 and w not in GENERIC_NAME_WORDS]
+        if any(w in filename for w in distinctive):
+            return True
+    return False
+
+
+def _commons_query(params: dict) -> list[str]:
     response = requests.get(
         WIKIMEDIA_API_URL,
-        params={
-            "action": "query",
-            "format": "json",
-            "generator": "search",
-            "gsrsearch": location_name,
-            "gsrnamespace": 6,  # 6 = File: namespace
-            "gsrlimit": max_results,
-            "prop": "imageinfo",
-            "iiprop": "url",
-        },
+        params={"action": "query", "format": "json", "prop": "imageinfo", "iiprop": "url", **params},
         headers={"User-Agent": USER_AGENT},
         timeout=10,
     )
@@ -249,6 +279,26 @@ def _search_commons_images(location_name: str, max_results: int = 5) -> list[str
         if imageinfo and imageinfo[0].get("url"):
             urls.append(imageinfo[0]["url"])
     return urls
+
+
+def _search_commons_images(location_name: str, max_results: int = 10) -> list[str]:
+    """Images found by searching Wikimedia Commons' File: namespace for the
+    name (loose: filtered by _is_usable_image in the caller). Raises on failure."""
+    return _commons_query({
+        "generator": "search", "gsrsearch": location_name,
+        "gsrnamespace": 6,  # 6 = File: namespace
+        "gsrlimit": max_results,
+    })
+
+
+def _commons_category_images(category: str, max_results: int = 20) -> list[str]:
+    """Images in one Commons category, e.g. "Category:Phoenix Marketcity (Pune)",
+    the category OSM links to the place (tag wikimedia_commons). Exactly this
+    place, unlike a name search. Raises on failure."""
+    return _commons_query({
+        "generator": "categorymembers", "gcmtitle": category,
+        "gcmtype": "file", "gcmlimit": max_results,
+    })
 
 
 # ── the agent ──────────────────────────────────────────────────────────────
@@ -279,14 +329,23 @@ def fetch_web_evidence(input: WebEvidenceInput) -> WebEvidenceOutput:
     # 2. Web text
     text_snippets, status["web_text"] = search_text_snippets(names)
 
-    # 3. Images (first name that finds any)
+    # 3. Images: the place's own Commons category if OSM links one, else a
+    # name search; either way only usable photos.
     image_urls: list[str] = []
     try:
-        for name in names:
-            image_urls = _search_commons_images(name)
-            if image_urls:
-                break
-        status["images"] = "ok" if image_urls else "ok: none found on Wikimedia Commons"
+        category = tags.get("wikimedia_commons", "")
+        how = "name search"
+        if category.startswith("Category:"):
+            image_urls = [u for u in _commons_category_images(category) if _is_usable_image(u)]
+            how = f"Commons category {category}"
+        if not image_urls:
+            how = "name search"
+            for name in names:
+                image_urls = [u for u in _search_commons_images(name) if _is_usable_image(u, names)]
+                if image_urls:
+                    break
+        image_urls = image_urls[:MAX_IMAGES]
+        status["images"] = f"ok ({how})" if image_urls else "ok: no usable photos found on Wikimedia Commons"
     except Exception as e:
         status["images"] = f"unavailable: {type(e).__name__}: {e}"
 
