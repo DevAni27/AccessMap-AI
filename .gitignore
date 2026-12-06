@@ -15,3 +15,11 @@ node_modules/
 # Misc
 *.log
 .DS_Store
+
+# Source PDF of the accessibility guidelines (66 MB). The extracted
+# clauses (backend/data/guidelines/hg2021_clauses.json) ARE committed;
+# rebuild them with backend/scripts/build_guidelines.py
+backend/data/guidelines/*.pdf
+
+# pytest
+.pytest_cache/

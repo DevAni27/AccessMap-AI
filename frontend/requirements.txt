@@ -1,0 +1,4 @@
+# AccessMap AI demo frontend (talks to the FastAPI backend over HTTP)
+streamlit==1.40.0
+requests>=2.31
+pandas>=2.0
