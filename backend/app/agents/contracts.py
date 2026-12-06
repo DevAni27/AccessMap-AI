@@ -121,12 +121,14 @@ class FeatureFinding(BaseModel):
     confidence: Optional[float] = None   # 0.0-1.0, None if not verified
     source_images: list[str] = []
     detection_method: Optional[str] = None  # "yolo" | "vlm" — which model found it
+    descriptions: list[str] = []            # what was seen, e.g. "Photo 2: ramp beside the entrance steps"
 
 
 class ImageAnalysisOutput(BaseModel):
     location_id: str
     features: dict[str, FeatureFinding]   # keys are ACCESSIBILITY_FEATURE_CLASSES
-    processed_image_count: int
+    processed_image_count: int            # photos actually looked at by the model
+    notes: list[str] = []                 # per-photo verdicts / skipped downloads (informational)
 
 
 # ── RAG Verification Agent (Teammate, builds this) ─────────────────────────

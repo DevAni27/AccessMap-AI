@@ -12,6 +12,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.agents.contracts import (
+    CategoryScore,
     GroundedExplanation,
     LocationResolutionOutput,
     Observation,
@@ -77,3 +78,36 @@ class AssessmentResponse(AssessmentReport):
 class AssessRequest(BaseModel):
     query: str = Field(min_length=2, description='A place name, e.g. "Phoenix Marketcity Pune"')
     refresh: bool = Field(False, description="Collect fresh evidence and re-assess even if a stored assessment exists")
+
+
+class PlaceSummary(BaseModel):
+    """A stored place with the headline numbers of its latest assessment
+    (all assessment fields are None when it has not been assessed yet)."""
+    location_id: str
+    name: str
+    category: str
+    latitude: float
+    longitude: float
+    address: str | None = None
+    assessment_id: int | None = None
+    overall_score: float | None = None
+    confidence_score: float | None = None
+    evidence_level: str | None = None
+    complete: bool | None = None
+    assessed_at: datetime | None = None
+    verified_features: list[str] = []
+    barrier_features: list[str] = []
+    category_scores: list[CategoryScore] = []
+
+
+class Alternative(PlaceSummary):
+    distance_km: float
+    score_difference: float | None = None   # alternative minus target; None if the target is unassessed
+    reasons: list[str] = []                 # why it is suggested, in plain words
+
+
+class AlternativesResponse(BaseModel):
+    target: PlaceSummary
+    radius_km: float
+    alternatives: list[Alternative]
+    note: str | None = None                 # e.g. why the list is empty

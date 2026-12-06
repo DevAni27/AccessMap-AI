@@ -97,3 +97,24 @@ def test_blocked_answer_maps_to_llm_error(monkeypatch):
     script(monkeypatch, None)
     with pytest.raises(llm_client.LLMError):
         llm_client.generate_text("p")
+
+
+def test_images_are_sent_after_the_prompt_each_with_its_label(monkeypatch):
+    sent = []
+
+    def fake(contents, generation_config=None):
+        sent.append(contents)
+        return FakeResponse('{"ok": true}')
+
+    monkeypatch.setattr(llm_client._model, "generate_content", fake)
+    assert llm_client.generate_json("look", images=[(b"A", "image/jpeg"), (b"B", "image/png")]) == {"ok": True}
+    assert sent[0] == ["look", "Photo 1:", {"mime_type": "image/jpeg", "data": b"A"},
+                       "Photo 2:", {"mime_type": "image/png", "data": b"B"}]
+
+
+def test_without_images_the_prompt_is_sent_as_plain_text(monkeypatch):
+    sent = []
+    monkeypatch.setattr(llm_client._model, "generate_content",
+                        lambda contents, generation_config=None: sent.append(contents) or FakeResponse("{}"))
+    llm_client.generate_json("plain")
+    assert sent == ["plain"]

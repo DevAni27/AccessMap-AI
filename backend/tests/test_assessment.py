@@ -190,10 +190,31 @@ def test_searching_and_finding_nothing_is_a_complete_result(fakes):
     assert r.complete and r.warnings == []
 
 
-def test_real_teammate_stubs_do_not_break_the_pipeline():
-    """The shipped starter stubs: image analysis finds nothing, RAG has no citations."""
+def test_real_image_agent_runs_inside_the_pipeline(monkeypatch):
+    """The real image agent (downloads and Gemini faked) feeds the scorer."""
+    from app.agents import image_analysis as ia
+    monkeypatch.setattr(ia.wikimedia_throttle, "wait", lambda: None)
+    monkeypatch.setattr(svc, "_verify_against_guidelines",
+                        lambda inp: RAGVerificationOutput(location_id=inp.location_id, explanations=[]))
+    monkeypatch.setattr(ia, "_fetch", lambda url: b"\xff\xd8\xff" + b"x" * 10)
+    monkeypatch.setattr(ia, "generate_json", lambda prompt, images=None: {
+        "photos": [{"photo": 1, "shows_place": True, "description": "front gate"}],
+        "findings": [{"feature": "ramp", "photo": 1, "status": "present", "confidence": 0.9, "what": "ramp"}]})
     r = svc.run_pipeline(LOC, [OSMTag(key="wheelchair", value="yes")], ["https://x/a.jpg"], [])
-    assert r.complete and r.explanations == []
+    assert r.complete and r.evidence.image_count == 1
+    ramp = next(f for f in r.scoring.features if f.feature == "ramp")
+    assert ramp.status == "detected"
+
+
+def test_real_image_agent_failing_keeps_the_rest_and_is_not_complete(monkeypatch):
+    from app.agents import image_analysis as ia
+    monkeypatch.setattr(ia.wikimedia_throttle, "wait", lambda: None)
+    monkeypatch.setattr(svc, "_verify_against_guidelines",
+                        lambda inp: RAGVerificationOutput(location_id=inp.location_id, explanations=[]))
+
+    monkeypatch.setattr(ia, "_fetch", lambda url: (_ for _ in ()).throw(ia.requests.ConnectionError("offline")))
+    r = svc.run_pipeline(LOC, [OSMTag(key="wheelchair", value="yes")], ["https://x/a.jpg"], [])
+    assert not r.complete and "image analysis skipped" in r.warnings[0]
     assert "accessible_entrance" in r.scoring.verified_features
 
 

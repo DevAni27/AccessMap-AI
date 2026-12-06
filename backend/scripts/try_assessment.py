@@ -1,12 +1,14 @@
 """
-Try the whole assessment pipeline (evidence -> text analysis -> scoring).
+Try the whole assessment pipeline (evidence -> text + image analysis ->
+scoring -> guideline explanations).
 
 Run from inside backend/, with your venv active:
 
     python scripts/try_assessment.py --demo
         Self-checking, needs no database: runs the pipeline on real snippets
         captured earlier (one genuinely informative, one vague) plus OSM
-        tags. Uses the real Gemini API (1 call per case). Prints PASS/FAIL.
+        tags. Uses the real Gemini API (2 calls per case: text analysis and
+        guideline explanations). Prints PASS/FAIL.
 
     python scripts/try_assessment.py "Phoenix Marketcity Pune"
     python scripts/try_assessment.py "Phoenix Marketcity Pune" --refresh
@@ -53,7 +55,10 @@ def show(report: AssessmentReport, header: str = "") -> None:
     print("Barriers:       ", ", ".join(s.barrier_features) or "none")
     print("Confirmed absent:", ", ".join(s.absent_features) or "none")
     print("Not verified:   ", ", ".join(s.unverified_features) or "none")
-    print(f"Explanations with guideline citations: {len(report.explanations)}")
+    print(f"\nGuideline explanations ({len(report.explanations)}):")
+    for x in report.explanations:
+        cites = ", ".join(c.clause for c in x.citations)
+        print(f"  {x.feature:28} [{cites}] {x.explanation}")
     for w in report.warnings:
         print("WARNING:", w)
     print("complete:", report.complete)
@@ -96,6 +101,8 @@ def run_demo() -> int:
         ("informative case: ramp and parking detected, entrance detected from OSM",
          {"ramp", "accessible_parking_sign", "accessible_entrance"} <= set(s.verified_features)),
         ("informative case scores above neutral", s.overall_score > 55),
+        ("informative case: guideline explanations with clause citations",
+         len(informative.explanations) >= 3 and all(x.citations for x in informative.explanations)),
         ("informative case has more confidence than the empty case", s.confidence_score > e.confidence_score),
         ("unrelated text produced NO findings: score 50, confidence 0, level 'insufficient'",
          e.overall_score == 50.0 and e.confidence_score == 0.0 and e.evidence_level == "insufficient"),

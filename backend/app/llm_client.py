@@ -43,7 +43,8 @@ class LLMError(RuntimeError):
     """The LLM could not produce a usable answer (after retries)."""
 
 
-def _generate(prompt: str, generation_config, retries: int) -> str:
+def _generate(prompt, generation_config, retries: int) -> str:
+    """`prompt` is a string, or a list of parts (text and image blobs)."""
     backoffs = _BACKOFF_SECONDS[:retries]
     last_error: Exception | None = None
 
@@ -75,12 +76,24 @@ def generate_text(prompt: str, *, retries: int = 1) -> str:
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
-def generate_json(prompt: str, *, retries: int = 3):
+def with_images(prompt: str, images: list[tuple[bytes, str]]) -> list:
+    """Prompt + photos as one multimodal request. Each photo is preceded by
+    the label "Photo k:" (k from 1) so the model can refer to it by number."""
+    parts: list = [prompt]
+    for k, (data, mime_type) in enumerate(images, 1):
+        parts.append(f"Photo {k}:")
+        parts.append({"mime_type": mime_type, "data": data})
+    return parts
+
+
+def generate_json(prompt: str, *, retries: int = 3, images: list[tuple[bytes, str]] | None = None):
     """Answer parsed as JSON (a dict or list). Asks once more if the first
-    answer is not valid JSON; raises LLMError if it still is not."""
+    answer is not valid JSON; raises LLMError if it still is not.
+    `images`: optional (bytes, mime type) pairs sent with the prompt."""
+    contents = with_images(prompt, images) if images else prompt
     last_error: Exception | None = None
     for _ in range(2):
-        raw = _generate(prompt, _JSON_CONFIG, retries)
+        raw = _generate(contents, _JSON_CONFIG, retries)
         try:
             return json.loads(_FENCE.sub("", raw.strip()))
         except json.JSONDecodeError as e:

@@ -12,10 +12,15 @@ One shared throttle makes the policy true no matter which agent calls.
 import threading
 import time
 
-# Identifies the app to the services we call (generic defaults like
-# "python-requests" are blocked by Nominatim). To add a contact address,
-# change it here once and every agent picks it up.
-USER_AGENT = "AccessMapAI/0.1 (college project; Pune accessibility assessment)"
+import requests
+
+# Identifies the app to the services we call. Wikimedia's User-Agent policy
+# (https://meta.wikimedia.org/wiki/User-Agent_policy) asks for
+# "<tool>/<version> (<contact>) <library>/<version>" and answers HTTP 429 to
+# scripts without a way to contact the operator; Nominatim blocks generic
+# agents. The contact is the project's public repository (agreed Dec 6).
+USER_AGENT = (f"AccessMapAI/0.1 (https://github.com/DevAni27/AccessMap-AI; college project) "
+              f"python-requests/{requests.__version__}")
 
 
 class Throttle:

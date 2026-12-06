@@ -1,0 +1,249 @@
+{
+  "_how_to_fill": [
+    "google_maps: Google Maps -> the place -> About -> Accessibility. true = listed as available, false = listed as not available (crossed out), null = not listed.",
+    "overall_1to5: your judgement of wheelchair accessibility (1 very poor, 3 mixed, 5 excellent) from a visit, photos or reviews; null to skip.",
+    "basis: a few words on where the rating comes from (e.g. 'visited 2025', 'Google photos + reviews')."
+  ],
+  "places": {
+    "ruby_hall": {
+      "name": "Ruby Hall Clinic",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "jehangir": {
+      "name": "Jehangir Hospital",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "deenanath": {
+      "name": "Deenanath Mangeshkar Hospital",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "sassoon": {
+      "name": "Sassoon General Hospital",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "phoenix": {
+      "name": "Phoenix Marketcity",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "seasons": {
+      "name": "Seasons Mall",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "amanora": {
+      "name": "Amanora Mall",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "kumar_pacific": {
+      "name": "Kumar Pacific Mall",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "vaishali": {
+      "name": "Vaishali Restaurant",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "goodluck": {
+      "name": "Cafe Goodluck",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "german_bakery": {
+      "name": "German Bakery",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "kayani": {
+      "name": "Kayani Bakery",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "sppu": {
+      "name": "Savitribai Phule Pune University",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "fergusson": {
+      "name": "Fergusson College",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "coep": {
+      "name": "COEP Technological University",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "symbiosis": {
+      "name": "Symbiosis International University",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "shaniwar_wada": {
+      "name": "Shaniwar Wada",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "aga_khan": {
+      "name": "Aga Khan Palace",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "kelkar_museum": {
+      "name": "Raja Dinkar Kelkar Museum",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    },
+    "sinhagad": {
+      "name": "Sinhagad Fort",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
+    }
+  }
+}

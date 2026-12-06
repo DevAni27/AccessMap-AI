@@ -1,11 +1,12 @@
 """Assessment endpoints — the main thing the product does."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.schemas import AssessmentResponse, AssessRequest
+from app.schemas import AlternativesResponse, AssessmentResponse, AssessRequest, PlaceSummary
 from app.services import assessment as assessment_service
+from app.services import recommendation
 from app.services.location_store import get_location, resolve_and_store
 
 router = APIRouter(tags=["assessments"])
@@ -30,3 +31,23 @@ def assess_location(location_id: str, refresh: bool = False, db: Session = Depen
 def get_latest_assessment(location_id: str, db: Session = Depends(get_db)):
     """The most recent stored assessment (complete or not), without running anything."""
     return assessment_service.stored_assessment(db, location_id)
+
+
+@router.get("/locations/{location_id}/alternatives", response_model=AlternativesResponse)
+def get_alternatives(
+    location_id: str,
+    radius_km: float = Query(recommendation.DEFAULT_RADIUS_KM, gt=0, le=recommendation.MAX_RADIUS_KM),
+    limit: int = Query(3, ge=1, le=10),
+    better_only: bool = True,
+    db: Session = Depends(get_db),
+):
+    """Nearby places of the same category that are more accessible (by their
+    stored assessments), best first, each with the reasons it is suggested."""
+    return recommendation.find_alternatives(db, location_id, radius_km, limit, better_only)
+
+
+@router.get("/places", response_model=list[PlaceSummary])
+def list_places(category: str | None = None, db: Session = Depends(get_db)):
+    """Every stored place with the headline numbers of its latest assessment
+    (best first; unassessed places last). For maps and lists."""
+    return recommendation.list_places(db, category)

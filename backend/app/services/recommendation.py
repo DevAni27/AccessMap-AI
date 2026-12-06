@@ -1,0 +1,133 @@
+"""
+Inclusive place recommendation: "this place scores poorly — what nearby
+place of the same kind is more accessible?"
+
+Rules (kept simple so every suggestion can be explained):
+  * Same category, within `radius_km` of the target (PostGIS ST_DWithin on
+    the geography column, so distances are real metres).
+  * Only places with a stored assessment whose evidence level is better
+    than "insufficient": a neutral 50 built on no evidence is not a
+    recommendation.
+  * By default only places that score HIGHER than the target (when the
+    target has been assessed).
+  * Ranked by overall score, then confidence, then distance.
+  * The assessment used for each place is its latest COMPLETE one, falling
+    back to the latest incomplete one (same preference as the cache).
+"""
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.features import FEATURES, SCORING_CATEGORIES
+from app.models import Assessment, Location
+from app.schemas import Alternative, AlternativesResponse, PlaceSummary
+from app.services.location_store import get_location
+
+DEFAULT_RADIUS_KM = 10.0
+MAX_RADIUS_KM = 50.0
+CATEGORY_GAP = 10.0        # points a category must be better by to be mentioned as a reason
+MAX_REASONS = 4
+
+
+def latest_assessments(db: Session, location_ids: list[str] | None = None) -> dict[str, Assessment]:
+    """location_id -> the assessment to show for it (latest complete, else latest)."""
+    q = db.query(Assessment)
+    if location_ids is not None:
+        if not location_ids:
+            return {}
+        q = q.filter(Assessment.location_id.in_(location_ids))
+    rows = (q.distinct(Assessment.location_id)
+             .order_by(Assessment.location_id, Assessment.complete.desc(),
+                       Assessment.created_at.desc(), Assessment.id.desc())
+             .all())
+    return {r.location_id: r for r in rows}
+
+
+def summarize(location: Location, assessment: Assessment | None) -> PlaceSummary:
+    base = dict(location_id=location.id, name=location.name, category=location.category,
+                latitude=location.latitude, longitude=location.longitude, address=location.address)
+    if assessment is None:
+        return PlaceSummary(**base)
+    scoring = (assessment.report or {}).get("scoring", {})
+    return PlaceSummary(
+        **base,
+        assessment_id=assessment.id,
+        overall_score=assessment.overall_score,
+        confidence_score=assessment.confidence_score,
+        evidence_level=scoring.get("evidence_level"),
+        complete=assessment.complete,
+        assessed_at=assessment.created_at,
+        verified_features=scoring.get("verified_features", []),
+        barrier_features=scoring.get("barrier_features", []),
+        category_scores=scoring.get("category_scores", []),
+    )
+
+
+def list_places(db: Session, category: str | None = None) -> list[PlaceSummary]:
+    q = db.query(Location)
+    if category:
+        q = q.filter(Location.category == category)
+    locations = q.all()
+    latest = latest_assessments(db, [l.id for l in locations])
+    places = [summarize(l, latest.get(l.id)) for l in locations]
+    places.sort(key=lambda p: (p.overall_score is None, -(p.overall_score or 0), p.name.lower()))
+    return places
+
+
+def reasons_for(alt: PlaceSummary, target: PlaceSummary, distance_km: float) -> list[str]:
+    reasons: list[str] = []
+    if target.overall_score is not None and alt.overall_score is not None:
+        reasons.append(f"scores {alt.overall_score - target.overall_score:+.0f} points higher "
+                       f"({alt.overall_score:.0f} vs {target.overall_score:.0f})")
+    new_features = [f for f in alt.verified_features if f not in target.verified_features and f in FEATURES]
+    if new_features:
+        names = [FEATURES[f].label.lower() for f in new_features]
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        reasons.append("verified: " + ", ".join(names[:3]) + more)
+    target_scores = {c.category: c for c in target.category_scores}
+    for c in alt.category_scores:
+        t = target_scores.get(c.category)
+        if c.assessed and t is not None and c.score - t.score >= CATEGORY_GAP:
+            label = SCORING_CATEGORIES[c.category].label if c.category in SCORING_CATEGORIES else c.category
+            reasons.append(f"better {label.lower()} ({c.score:.0f} vs {t.score:.0f})")
+    reasons = reasons[:MAX_REASONS - 1]
+    reasons.append(f"{distance_km:.1f} km away, {alt.evidence_level} evidence")
+    return reasons
+
+
+def find_alternatives(db: Session, location_id: str, radius_km: float = DEFAULT_RADIUS_KM,
+                      limit: int = 3, better_only: bool = True) -> AlternativesResponse:
+    target_location = get_location(db, location_id)
+    radius_km = min(max(radius_km, 0.1), MAX_RADIUS_KM)
+    target = summarize(target_location, latest_assessments(db, [location_id]).get(location_id))
+
+    target_geom = select(Location.geom).where(Location.id == location_id).scalar_subquery()
+    distance = func.ST_Distance(Location.geom, target_geom)
+    rows = (db.query(Location, distance.label("metres"))
+              .filter(Location.category == target_location.category,
+                      Location.id != location_id,
+                      func.ST_DWithin(Location.geom, target_geom, radius_km * 1000))
+              .all())
+    latest = latest_assessments(db, [loc.id for loc, _ in rows])
+
+    candidates: list[Alternative] = []
+    for loc, metres in rows:
+        summary = summarize(loc, latest.get(loc.id))
+        if summary.overall_score is None or summary.evidence_level in (None, "insufficient"):
+            continue
+        diff = (summary.overall_score - target.overall_score) if target.overall_score is not None else None
+        if better_only and diff is not None and diff <= 0:
+            continue
+        km = round(metres / 1000, 2)
+        candidates.append(Alternative(**summary.model_dump(), distance_km=km, score_difference=diff,
+                                      reasons=reasons_for(summary, target, km)))
+
+    candidates.sort(key=lambda a: (-a.overall_score, -(a.confidence_score or 0), a.distance_km))
+    alternatives = candidates[:max(limit, 0)]
+
+    note = None
+    if not alternatives:
+        what = "more accessible " if better_only and target.overall_score is not None else ""
+        note = (f"No assessed {what}{target_location.category} with enough evidence within {radius_km:g} km. "
+                f"Try a larger radius or assess more places nearby.")
+    return AlternativesResponse(target=target, radius_km=radius_km, alternatives=alternatives, note=note)

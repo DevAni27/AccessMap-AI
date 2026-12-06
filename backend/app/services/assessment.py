@@ -75,6 +75,8 @@ def image_observations(output: ImageAnalysisOutput) -> list[Observation]:
             confidence = DEFAULT_IMAGE_CONFIDENCE
         method = finding.detection_method or "image model"
         refs = ", ".join(finding.source_images[:2]) or "no image reference"
+        if finding.descriptions:
+            refs = f"{finding.descriptions[0]} ({refs})"
         result.append(Observation(
             feature=key,
             status=DETECTED if finding.detected else NOT_DETECTED,

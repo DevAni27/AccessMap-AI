@@ -358,3 +358,17 @@ def test_osm_own_name_is_searched_when_our_name_differs(world):
     world["images"] = []
     we.fetch_web_evidence(make_input(name="Phoenix Marketcity"))
     assert world["image_queries"] == ["Phoenix Marketcity", "Phoenix Avenue of Stars"]
+
+
+def test_commons_tracking_parameters_are_stripped(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"query": {"pages": {"1": {"imageinfo": [{"url": "https://upload.wikimedia.org/a/ab/X.jpg?utm_source=c&utm_content=original"}]},
+                                        "2": {"imageinfo": [{"url": "https://upload.wikimedia.org/c/cd/Y.png"}]},
+                                        "3": {"imageinfo": []}}}}
+
+    monkeypatch.setattr(we.requests, "get", lambda *a, **k: Response())
+    assert we._commons_query({}) == ["https://upload.wikimedia.org/a/ab/X.jpg", "https://upload.wikimedia.org/c/cd/Y.png"]

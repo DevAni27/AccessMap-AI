@@ -277,7 +277,8 @@ def _commons_query(params: dict) -> list[str]:
     for page in pages.values():
         imageinfo = page.get("imageinfo", [])
         if imageinfo and imageinfo[0].get("url"):
-            urls.append(imageinfo[0]["url"])
+            # drop the tracking parameters Commons appends (?utm_source=...)
+            urls.append(imageinfo[0]["url"].split("?", 1)[0])
     return urls
 
 
