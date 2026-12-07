@@ -15,3 +15,4 @@ google-generativeai==0.8.3   # Gemini API client — LLM category fallback, and 
 # Day 4-5: location search + web evidence
 requests==2.34.2
 ddgs==9.16.0
+beautifulsoup4==4.12.3    # reads official websites (Step 1c evidence)

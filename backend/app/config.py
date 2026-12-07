@@ -13,6 +13,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     database_url: str
     gemini_api_key: str
+    # Optional: web search through Serper (Google results). Without it the
+    # project searches with the free ddgs library only (see app/search.py).
+    serper_api_key: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

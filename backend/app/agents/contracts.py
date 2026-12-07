@@ -61,6 +61,9 @@ class WebEvidenceOutput(BaseModel):
     osm_tags: list[OSMTag]
     image_urls: list[str]           # collected from Wikimedia / official sites
     text_snippets: list[str]        # scraped/searched accessibility-related text
+    # Pages of the relevant search results (where the snippets came from, and
+    # a few more): read in full by app/agents/page_evidence.py.
+    source_urls: list[str] = []
     # What each source did: "osm", "web_text", "images" -> "ok..." or
     # "unavailable: <why>". Lets the pipeline tell "searched, nothing there"
     # (a finding) from "the search failed" (a warning, never cached).

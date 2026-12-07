@@ -26,3 +26,6 @@ backend/data/guidelines/*.pdf
 
 # raw evidence dumps from scripts/evidence_report.py (inspection only)
 backend/data/evidence_runs/
+
+# web-search answers cached by backend/app/search.py
+backend/data/search_cache/

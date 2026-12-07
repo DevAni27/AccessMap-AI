@@ -27,13 +27,15 @@ What changed after the Phoenix / Ruby Hall investigation (Nov 2026):
     mention Pune: chains such as Phoenix Marketcity exist in many cities.
 """
 
+import math
 import re
+from dataclasses import dataclass
 
 import requests
-from ddgs import DDGS
 
 from app.agents.contracts import OSMTag, WebEvidenceInput, WebEvidenceOutput
-from app.http_utils import USER_AGENT, Throttle, nominatim_throttle
+from app.http_utils import USER_AGENT, nominatim_throttle
+from app.search import ddgs_throttle, search_text  # noqa: F401  (ddgs_throttle re-exported for scripts/tests)
 
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 NOMINATIM_LOOKUP_URL = "https://nominatim.openstreetmap.org/lookup"
@@ -46,12 +48,12 @@ ACCESSIBILITY_TAG_KEYS = {
 }
 
 # Nominatim's 1 req/sec limit is enforced by the shared nominatim_throttle
-# (app/http_utils.py). ddgs has no official limit, but back-to-back calls
-# get temporarily blocked — 2 sec spacing is a safe, cheap guard.
-ddgs_throttle = Throttle(2.0)
+# (app/http_utils.py). Web search (Serper, or ddgs spaced 2 s apart, with a
+# disk cache) lives in app/search.py.
 
 PROJECT_CITY = "pune"
 MAX_SNIPPETS = 3            # snippets kept per location
+MAX_SOURCE_URLS = 6         # relevant result pages remembered for reading in full
 MAX_SEARCH_ATTEMPTS = 6     # ddgs calls per location, across names and phrasings
 MAX_ALT_NAMES = 2
 
@@ -148,8 +150,8 @@ def _osm_tags(tags: dict) -> list[OSMTag]:
 # ── web text ───────────────────────────────────────────────────────────────
 
 def _ddgs_text(query: str, max_results: int) -> list[dict]:
-    with DDGS() as ddgs:
-        return list(ddgs.text(query, max_results=max_results))
+    """One web search (Serper or ddgs, cached: app/search.py). Raises when no provider answers."""
+    return search_text(query, max_results).results
 
 
 def _is_about_place(text: str, names: list[str]) -> bool:
@@ -189,6 +191,12 @@ def _snippet_text(result: dict) -> str:
 
 def search_text_snippets(names: list[str], max_results: int = 5,
                          max_attempts: int = MAX_SEARCH_ATTEMPTS) -> tuple[list[str], str]:
+    snippets, _urls, status = search_text_results(names, max_results, max_attempts)
+    return snippets, status
+
+
+def search_text_results(names: list[str], max_results: int = 5,
+                        max_attempts: int = MAX_SEARCH_ATTEMPTS) -> tuple[list[str], list[str], str]:
     """Search the web for accessibility mentions of the place, under each of
     its names and several wordings, until MAX_SNIPPETS relevant ones are
     found or the attempts run out. Returns (snippets, status):
@@ -202,6 +210,7 @@ def search_text_snippets(names: list[str], max_results: int = 5,
     """
     attempts = [(name, template) for template in QUERY_TEMPLATES for name in names][:max_attempts]
     kept: list[str] = []
+    urls: list[str] = []
     raw_total = made = worked = 0
     last_error = "no results"
 
@@ -210,7 +219,6 @@ def search_text_snippets(names: list[str], max_results: int = 5,
             break
         made += 1
         try:
-            ddgs_throttle.wait()
             results = _ddgs_text(template.format(name=name), max_results)
         except Exception as e:
             last_error = f"{type(e).__name__}: {e}"
@@ -223,14 +231,17 @@ def search_text_snippets(names: list[str], max_results: int = 5,
                 snippet = _snippet_text(result)
                 if snippet not in kept:
                     kept.append(snippet)
+                href = (result.get("href") or "").strip()
+                if href.startswith("http") and href not in urls and len(urls) < MAX_SOURCE_URLS:
+                    urls.append(href)
 
     kept = kept[:MAX_SNIPPETS]
     if kept:
-        return kept, "ok"
+        return kept, urls, "ok"
     if worked >= min(MIN_WORKING_SEARCHES, len(attempts)):
-        return [], f"ok: nothing relevant in {raw_total} results from {worked} working search(es)"
-    return [], (f"unavailable: only {worked} of {made} search attempt(s) returned results "
-                f"(last error: {last_error}), too few to conclude there is nothing")
+        return [], urls, f"ok: nothing relevant in {raw_total} results from {worked} working search(es)"
+    return [], urls, (f"unavailable: only {worked} of {made} search attempt(s) returned results "
+                      f"(last error: {last_error}), too few to conclude there is nothing")
 
 
 # ── images ─────────────────────────────────────────────────────────────────
@@ -264,31 +275,93 @@ def _is_usable_image(url: str, names: list[str] | None = None) -> bool:
     return False
 
 
-def _commons_query(params: dict) -> list[str]:
+# Where a photo was taken decides whether it can show the place. The first
+# benchmark run found name-search photos of a Berlin bakery for German Bakery,
+# malls in Macau for Seasons Mall and the Vaishali Express train for Vaishali.
+#
+# The second run showed that "within 100 m" is too loose on a busy street:
+# for Vaishali (a restaurant on FC Road) it took photos of the neighbouring
+# society and shops, for German Bakery the hotel next door; and a loose name
+# match took AISSMS / Bharati Vidyapeeth "College of Engineering, Pune" for COEP.
+# So: a photo counts if it was taken INSIDE the place (its OSM outline, plus
+# a small margin), or within POINT_RADIUS_M of a place mapped as a single
+# point; anything else needs the place's name in the file name, as a name of
+# its own (not the tail of a longer name).
+EDGE_MARGIN_M = 25          # around the OSM outline: entrance, gate, kerb
+POINT_RADIUS_M = 40         # places mapped as a point (shops, cafes)
+GEO_RADIUS_M = 300          # beyond the outline/point: only with the place's name in the file name
+MAX_GEO_RADIUS_M = 2000     # search radius cap for very large places (a university campus)
+NAME_SEARCH_MAX_KM = 2.0    # a name-search photo geotagged farther away is another place
+CITY_WORDS = ("pune", "poona")
+# Words that may stand right before a place's name in a file name without
+# making it a different place ("Steam Technology Centre at College of Engineering").
+NAME_LEAD_INS = {"at", "of", "in", "near", "inside", "outside", "the", "from", "to", "and", "view", "front",
+                 "entrance", "main", "new", "old", "cafe", "coffee", "hotel", "restaurant", "gate"}
+
+
+@dataclass
+class CommonsFile:
+    url: str
+    title: str
+    lat: float | None = None
+    lon: float | None = None
+
+
+def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in metres (haversine)."""
+    r = 6_371_000
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def _commons_files(params: dict) -> list[CommonsFile]:
+    """Files (with their geotag, if any) from one Commons API query."""
     response = requests.get(
         WIKIMEDIA_API_URL,
-        params={"action": "query", "format": "json", "prop": "imageinfo", "iiprop": "url", **params},
+        params={"action": "query", "format": "json", "prop": "imageinfo|coordinates",
+                "iiprop": "url", **params},
         headers={"User-Agent": USER_AGENT},
         timeout=10,
     )
     response.raise_for_status()
     pages = response.json().get("query", {}).get("pages", {})
-    urls = []
-    for page in pages.values():
+    files = []
+    for page in sorted(pages.values(), key=lambda p: p.get("index", 0)):
         imageinfo = page.get("imageinfo", [])
-        if imageinfo and imageinfo[0].get("url"):
+        if not (imageinfo and imageinfo[0].get("url")):
+            continue
+        coords = (page.get("coordinates") or [{}])[0]
+        files.append(CommonsFile(
             # drop the tracking parameters Commons appends (?utm_source=...)
-            urls.append(imageinfo[0]["url"].split("?", 1)[0])
-    return urls
+            url=imageinfo[0]["url"].split("?", 1)[0],
+            title=page.get("title", ""),
+            lat=coords.get("lat"), lon=coords.get("lon"),
+        ))
+    return files
 
 
-def _search_commons_images(location_name: str, max_results: int = 10) -> list[str]:
-    """Images found by searching Wikimedia Commons' File: namespace for the
-    name (loose: filtered by _is_usable_image in the caller). Raises on failure."""
-    return _commons_query({
+def _commons_query(params: dict) -> list[str]:
+    return [f.url for f in _commons_files(params)]
+
+
+def _search_commons_files(location_name: str, max_results: int = 10) -> list[CommonsFile]:
+    """Files found by searching Commons' File: namespace for the name. Loose:
+    the caller keeps only those that are provably in Pune. Raises on failure."""
+    return _commons_files({
         "generator": "search", "gsrsearch": location_name,
         "gsrnamespace": 6,  # 6 = File: namespace
         "gsrlimit": max_results,
+    })
+
+
+def _commons_files_near(latitude: float, longitude: float, radius_m: int = GEO_RADIUS_M,
+                        max_results: int = 50) -> list[CommonsFile]:
+    """Files geotagged within `radius_m` of the place. Raises on failure."""
+    return _commons_files({
+        "generator": "geosearch", "ggscoord": f"{latitude}|{longitude}",
+        "ggsradius": radius_m, "ggsnamespace": 6, "ggslimit": max_results,
     })
 
 
@@ -302,12 +375,137 @@ def _commons_category_images(category: str, max_results: int = 20) -> list[str]:
     })
 
 
+def _carries_name(text: str, names: list[str]) -> bool:
+    text = text.lower()
+    for name in names:
+        distinctive = [w for w in re.findall(r"[a-z0-9]+", name.lower())
+                       if len(w) > 3 and w not in GENERIC_NAME_WORDS]
+        if any(w in text for w in distinctive):
+            return True
+    return False
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def _core_name(name: str) -> list[str]:
+    """The words that make up the name on its own: the city dropped, and a
+    leading/trailing category word ("Cafe", "Mall", "Clinic") dropped when
+    what remains still identifies the place ("Ruby Hall Clinic" -> ruby hall;
+    "College of Engineering" stays whole: "of engineering" is no name)."""
+    words = [w for w in _words(name) if w not in CITY_WORDS]
+    def identifies(ws):
+        return bool(ws) and ws[0] not in NAME_LEAD_INS and any(len(w) > 3 and w not in GENERIC_NAME_WORDS for w in ws)
+    while len(words) > 1 and words[0] in GENERIC_NAME_WORDS and identifies(words[1:]):
+        words = words[1:]
+    while len(words) > 1 and words[-1] in GENERIC_NAME_WORDS and identifies(words[:-1]):
+        words = words[:-1]
+    return words
+
+
+def names_this_place(file_title: str, names: list[str]) -> bool:
+    """The file name contains one of the place's names as a name of its own:
+    "Seasons_Mall,_Pune_03" yes; "All_Seasons_Pizza", "AISSMS_College_of_
+    Engineering,_Pune" (another college whose name ends like COEP's) no."""
+    words = _words(file_title.removeprefix("File:"))
+    for name in names:
+        core = _core_name(name)
+        if not core or not any(len(w) > 3 and w not in GENERIC_NAME_WORDS for w in core):
+            continue
+        n = len(core)
+        for i in range(len(words) - n + 1):
+            if words[i:i + n] == core and (i == 0 or words[i - 1] in NAME_LEAD_INS or words[i - 1].isdigit()):
+                return True
+    return False
+
+
+def parse_bbox(raw) -> tuple[float, float, float, float] | None:
+    """Nominatim's boundingbox ["minlat", "maxlat", "minlon", "maxlon"]."""
+    try:
+        south, north, west, east = (float(x) for x in raw)
+    except (TypeError, ValueError):
+        return None
+    return (south, north, west, east) if south <= north and west <= east else None
+
+
+def _inside(lat: float, lon: float, bbox, margin_m: float) -> bool:
+    south, north, west, east = bbox
+    dlat = margin_m / 111_195
+    dlon = margin_m / (111_195 * max(math.cos(math.radians(lat)), 0.1))
+    return south - dlat <= lat <= north + dlat and west - dlon <= lon <= east + dlon
+
+
+def _is_point(bbox, latitude: float) -> bool:
+    south, north, west, east = bbox
+    return distance_m(south, west, north, east) < 2 * POINT_RADIUS_M
+
+
+def search_radius_m(latitude: float, longitude: float, bbox) -> int:
+    """Big enough to cover the place's outline plus the name band around it."""
+    if bbox is None:
+        return GEO_RADIUS_M
+    south, north, west, east = bbox
+    half_diagonal = distance_m(south, west, north, east) / 2
+    return int(min(MAX_GEO_RADIUS_M, max(GEO_RADIUS_M, half_diagonal + GEO_RADIUS_M)))
+
+
+def photos_near(files: list[CommonsFile], latitude: float, longitude: float, names: list[str],
+                bbox=None) -> list[str]:
+    """Geosearch results we trust, nearest first: taken inside the place's
+    outline (+EDGE_MARGIN_M), or within POINT_RADIUS_M of a place mapped as a
+    point (or with no outline known); within the search radius otherwise
+    only if the file name names the place."""
+    point = bbox is None or _is_point(bbox, latitude)
+    radius = search_radius_m(latitude, longitude, bbox)
+    kept = []
+    for f in files:
+        if f.lat is None or f.lon is None or not _is_usable_image(f.url):
+            continue
+        d = distance_m(latitude, longitude, f.lat, f.lon)
+        at_place = d <= POINT_RADIUS_M if point else _inside(f.lat, f.lon, bbox, EDGE_MARGIN_M)
+        if at_place or (d <= radius and names_this_place(f.title, names)):
+            kept.append((d, f.url))
+    return [u for _, u in sorted(kept)]
+
+
+def photos_by_name(files: list[CommonsFile], latitude: float | None, longitude: float | None,
+                   names: list[str]) -> list[str]:
+    """Name-search results we trust: the file name carries the place's name AND
+    the photo is provably in Pune: geotagged within NAME_SEARCH_MAX_KM of the
+    place, or (no geotag) "Pune"/"Poona" in its name. Wrong photos are worse
+    than none: they would make the image model see another building's stairs."""
+    kept = []
+    for f in files:
+        if not _is_usable_image(f.url) or not names_this_place(f.title or f.url.rsplit("/", 1)[-1], names):
+            continue
+        if f.lat is not None and f.lon is not None and latitude is not None and longitude is not None:
+            if distance_m(latitude, longitude, f.lat, f.lon) <= NAME_SEARCH_MAX_KM * 1000:
+                kept.append(f.url)
+        elif any(w in f.title.lower() or w in f.url.lower() for w in CITY_WORDS):
+            kept.append(f.url)
+    return kept
+
+
+def _add_new(target: list[str], urls: list[str]) -> int:
+    """Append the urls not yet in `target` (up to MAX_IMAGES); how many were added."""
+    added = 0
+    for u in urls:
+        if len(target) >= MAX_IMAGES:
+            break
+        if u not in target:
+            target.append(u)
+            added += 1
+    return added
+
+
 # ── the agent ──────────────────────────────────────────────────────────────
 
 def fetch_web_evidence(input: WebEvidenceInput) -> WebEvidenceOutput:
     status: dict[str, str] = {}
     tags: dict = {}
     alt_names: list[str] = []
+    bbox = None
 
     # 1. OSM tags
     try:
@@ -318,6 +516,7 @@ def fetch_web_evidence(input: WebEvidenceInput) -> WebEvidenceOutput:
             else:
                 tags = obj.get("extratags") or {}
                 alt_names = _alternative_names(obj.get("namedetails") or {}, input.location_name)
+                bbox = parse_bbox(obj.get("boundingbox"))
                 status["osm"] = f"ok (looked up {input.osm_ref})"
         else:
             tags = _reverse_geocode_tags(input.latitude, input.longitude)
@@ -328,25 +527,51 @@ def fetch_web_evidence(input: WebEvidenceInput) -> WebEvidenceOutput:
     names = [_clean_name(input.location_name) or input.location_name] + alt_names
 
     # 2. Web text
-    text_snippets, status["web_text"] = search_text_snippets(names)
+    text_snippets, source_urls, status["web_text"] = search_text_results(names)
 
-    # 3. Images: the place's own Commons category if OSM links one, else a
-    # name search; either way only usable photos.
+    # 3. Images, ranked by how sure we are they show THIS place:
+    #    a. the place's own Commons category (OSM links it);
+    #    b. photos named after the place: geotagged at/near it, or found by
+    #       name and provably in Pune;
+    #    c. unnamed photos taken at the place (inside its outline, or at its
+    #       doorstep): can show a neighbour, so they come last.
+    # The third run showed why all tiers are collected and then ranked: the
+    # first match (two unnamed photos at Seasons Mall's map point) used to
+    # hide five photos called "Seasons_Mall,_Pune_0n".
     image_urls: list[str] = []
+    has_coords = bool(input.latitude or input.longitude)
     try:
+        counts: dict[str, int] = {}
         category = tags.get("wikimedia_commons", "")
-        how = "name search"
         if category.startswith("Category:"):
-            image_urls = [u for u in _commons_category_images(category) if _is_usable_image(u)]
-            how = f"Commons category {category}"
-        if not image_urls:
-            how = "name search"
+            counts["from its Commons category"] = _add_new(
+                image_urls, [u for u in _commons_category_images(category) if _is_usable_image(u)])
+        named_near: list[str] = []
+        unnamed_near: list[str] = []
+        if len(image_urls) < MAX_IMAGES and has_coords:
+            radius = search_radius_m(input.latitude, input.longitude, bbox)
+            near_files = _commons_files_near(input.latitude, input.longitude, radius)
+            titles = {f.url: f.title for f in near_files}
+            for url in photos_near(near_files, input.latitude, input.longitude, names, bbox):
+                (named_near if names_this_place(titles.get(url, ""), names) else unnamed_near).append(url)
+        if len(image_urls) < MAX_IMAGES:
+            counts["named, taken at or near it"] = _add_new(image_urls, named_near)
+        if len(image_urls) < MAX_IMAGES:
             for name in names:
-                image_urls = [u for u in _search_commons_images(name) if _is_usable_image(u, names)]
-                if image_urls:
+                by_name = photos_by_name(_search_commons_files(name),
+                                         input.latitude if has_coords else None,
+                                         input.longitude if has_coords else None, names)
+                if by_name:
+                    counts["named, found by name, in Pune"] = _add_new(image_urls, by_name)
                     break
+        if len(image_urls) < MAX_IMAGES:
+            counts["unnamed, taken at the place"] = _add_new(image_urls, unnamed_near)
         image_urls = image_urls[:MAX_IMAGES]
-        status["images"] = f"ok ({how})" if image_urls else "ok: no usable photos found on Wikimedia Commons"
+        if image_urls:
+            how = ", ".join(f"{n} {label}" for label, n in counts.items() if n)
+            status["images"] = f"ok ({len(image_urls)} kept: {how})"
+        else:
+            status["images"] = "ok: no usable photos found on Wikimedia Commons"
     except Exception as e:
         status["images"] = f"unavailable: {type(e).__name__}: {e}"
 
@@ -355,6 +580,7 @@ def fetch_web_evidence(input: WebEvidenceInput) -> WebEvidenceOutput:
         osm_tags=_osm_tags(tags),
         image_urls=image_urls,
         text_snippets=text_snippets,
+        source_urls=source_urls,
         source_status=status,
     )
 
