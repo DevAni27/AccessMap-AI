@@ -1,0 +1,310 @@
+[
+  {
+    "key": "train_riddhi_hospital",
+    "name": "Riddhi hospital",
+    "category": "hospital",
+    "query": "Riddhi hospital Pune",
+    "osm_ref": "W1458957942"
+  },
+  {
+    "key": "train_rural_hospital_alandi",
+    "name": "Rural Hospital, Alandi",
+    "category": "hospital",
+    "query": "Rural Hospital, Alandi Pune",
+    "osm_ref": "N7226727379"
+  },
+  {
+    "key": "train_siddhivinayak_maternity_hospit",
+    "name": "siddhivinayak maternity hospital and infetility center",
+    "category": "hospital",
+    "query": "siddhivinayak maternity hospital and infetility center Pune",
+    "osm_ref": "N10725122651"
+  },
+  {
+    "key": "train_shri_sai_hospital_pune",
+    "name": "Shri Sai Hospital, Pune",
+    "category": "hospital",
+    "query": "Shri Sai Hospital, Pune Pune",
+    "osm_ref": "N7054495780"
+  },
+  {
+    "key": "train_sathe_hospital",
+    "name": "Sathe Hospital",
+    "category": "hospital",
+    "query": "Sathe Hospital Pune",
+    "osm_ref": "N7649461713"
+  },
+  {
+    "key": "train_apex_cancer_clinic",
+    "name": "Apex Cancer Clinic",
+    "category": "hospital",
+    "query": "Apex Cancer Clinic Pune",
+    "osm_ref": "N13718192637"
+  },
+  {
+    "key": "train_orchid_speciality_hospital",
+    "name": "Orchid Speciality Hospital",
+    "category": "hospital",
+    "query": "Orchid Speciality Hospital Pune",
+    "osm_ref": "N7649461734"
+  },
+  {
+    "key": "train_sai_shradha_health_care_centre",
+    "name": "Sai Shradha Health Care Centre",
+    "category": "hospital",
+    "query": "Sai Shradha Health Care Centre Pune",
+    "osm_ref": "N9168965822"
+  },
+  {
+    "key": "train_om_childrens_clinic",
+    "name": "Om Childrens Clinic",
+    "category": "hospital",
+    "query": "Om Childrens Clinic Pune",
+    "osm_ref": "N9198957609"
+  },
+  {
+    "key": "train_dr_bhore_s_mother_child_clinic",
+    "name": "Dr Bhore's Mother & Child Clinic",
+    "category": "hospital",
+    "query": "Dr Bhore's Mother & Child Clinic Pune",
+    "osm_ref": "N7466308062"
+  },
+  {
+    "key": "train_centro_mall",
+    "name": "Centro Mall",
+    "category": "mall",
+    "query": "Centro Mall Pune",
+    "osm_ref": "W207872421"
+  },
+  {
+    "key": "train_konark_indrayu_mall",
+    "name": "Konark Indrayu Mall",
+    "category": "mall",
+    "query": "Konark Indrayu Mall Pune",
+    "osm_ref": "W232445444"
+  },
+  {
+    "key": "train_city_mall",
+    "name": "City Mall",
+    "category": "mall",
+    "query": "City Mall Pune",
+    "osm_ref": "W359752437"
+  },
+  {
+    "key": "train_aditya_shagun_mall",
+    "name": "Aditya Shagun Mall",
+    "category": "mall",
+    "query": "Aditya Shagun Mall Pune",
+    "osm_ref": "W289375517"
+  },
+  {
+    "key": "train_rice_bowl_the_perfect_chinese",
+    "name": "Rice Bowl : The Perfect Chinese",
+    "category": "restaurant",
+    "query": "Rice Bowl : The Perfect Chinese Pune",
+    "osm_ref": "N10629611727"
+  },
+  {
+    "key": "train_the_thali_bistro",
+    "name": "The Thali Bistro",
+    "category": "restaurant",
+    "query": "The Thali Bistro Pune",
+    "osm_ref": "N9201935520"
+  },
+  {
+    "key": "train_happy_momos",
+    "name": "Happy Momos",
+    "category": "restaurant",
+    "query": "Happy Momos Pune",
+    "osm_ref": "N9201926503"
+  },
+  {
+    "key": "train_hotel11",
+    "name": "hotel11",
+    "category": "restaurant",
+    "query": "hotel11 Pune",
+    "osm_ref": "N10219080678"
+  },
+  {
+    "key": "train_fry_pan",
+    "name": "Fry Pan",
+    "category": "restaurant",
+    "query": "Fry Pan Pune",
+    "osm_ref": "N9201902831"
+  },
+  {
+    "key": "train_golden_crown_family_restaurant",
+    "name": "Golden Crown {family restaurant and bar}",
+    "category": "restaurant",
+    "query": "Golden Crown {family restaurant and bar} Pune",
+    "osm_ref": "N13392473104"
+  },
+  {
+    "key": "train_hotel_palkhi",
+    "name": "Hotel Palkhi",
+    "category": "restaurant",
+    "query": "Hotel Palkhi Pune",
+    "osm_ref": "N9247472817"
+  },
+  {
+    "key": "train_naadbrahma_idli",
+    "name": "Naadbrahma Idli",
+    "category": "restaurant",
+    "query": "Naadbrahma Idli Pune",
+    "osm_ref": "N11142747614"
+  },
+  {
+    "key": "train_masters_biryani_n_grill",
+    "name": "Masters Biryani n Grill",
+    "category": "restaurant",
+    "query": "Masters Biryani n Grill Pune",
+    "osm_ref": "N9201505206"
+  },
+  {
+    "key": "train_waah_indore",
+    "name": "Waah! Indore",
+    "category": "restaurant",
+    "query": "Waah! Indore Pune",
+    "osm_ref": "N9169004564"
+  },
+  {
+    "key": "train_d_y_patil_dental_school",
+    "name": "D Y Patil Dental School",
+    "category": "college",
+    "query": "D Y Patil Dental School Pune",
+    "osm_ref": "W1444705978"
+  },
+  {
+    "key": "train_mit_academy_of_engineering",
+    "name": "MIT Academy of Engineering",
+    "category": "college",
+    "query": "MIT Academy of Engineering Pune",
+    "osm_ref": "W1120737764"
+  },
+  {
+    "key": "train_mit_school_of_design",
+    "name": "MIT School Of Design",
+    "category": "college",
+    "query": "MIT School Of Design Pune",
+    "osm_ref": "N1280212980"
+  },
+  {
+    "key": "train_mitaoe_play_ground",
+    "name": "MITAOE play ground",
+    "category": "college",
+    "query": "MITAOE play ground Pune",
+    "osm_ref": "W1120737371"
+  },
+  {
+    "key": "train_sant_tukaram_collage",
+    "name": "sant tukaram collage",
+    "category": "college",
+    "query": "sant tukaram collage Pune",
+    "osm_ref": "N13380912514"
+  },
+  {
+    "key": "train_symbiosis_school_for_liberal_a",
+    "name": "Symbiosis School for Liberal Arts",
+    "category": "college",
+    "query": "Symbiosis School for Liberal Arts Pune",
+    "osm_ref": "N10692770474"
+  },
+  {
+    "key": "train_symbiosis_summer_school",
+    "name": "Symbiosis Summer School",
+    "category": "college",
+    "query": "Symbiosis Summer School Pune",
+    "osm_ref": "N10692770475"
+  },
+  {
+    "key": "train_symbiosis_law_school",
+    "name": "Symbiosis Law School",
+    "category": "college",
+    "query": "Symbiosis Law School Pune",
+    "osm_ref": "N10173007832"
+  },
+  {
+    "key": "train_shri_bhairavnath_junior_colleg",
+    "name": "Shri Bhairavnath Junior College",
+    "category": "college",
+    "query": "Shri Bhairavnath Junior College Pune",
+    "osm_ref": "N10807037929"
+  },
+  {
+    "key": "train_symbosis_international_school",
+    "name": "SYMBOSIS INTERNATIONAL SCHOOL",
+    "category": "college",
+    "query": "SYMBOSIS INTERNATIONAL SCHOOL Pune",
+    "osm_ref": "N10173007826"
+  },
+  {
+    "key": "train_mahatma_gandhi_museum",
+    "name": "Mahatma Gandhi Museum",
+    "category": "tourist_attraction",
+    "query": "Mahatma Gandhi Museum Pune",
+    "osm_ref": "N14070189246"
+  },
+  {
+    "key": "train_dharmaveer_chhatrapati_sambhaj",
+    "name": "Dharmaveer Chhatrapati Sambhaji Maharaj Museum Vadhu Budruk",
+    "category": "tourist_attraction",
+    "query": "Dharmaveer Chhatrapati Sambhaji Maharaj Museum Vadhu Budruk Pune",
+    "osm_ref": "W1487542659"
+  },
+  {
+    "key": "train_sawai_gandharva_smarak",
+    "name": "Sawai Gandharva Smarak",
+    "category": "tourist_attraction",
+    "query": "Sawai Gandharva Smarak Pune",
+    "osm_ref": "W290390068"
+  },
+  {
+    "key": "train_mahatma_phule_vastu_sangrahala",
+    "name": "Mahatma Phule Vastu Sangrahalaya",
+    "category": "tourist_attraction",
+    "query": "Mahatma Phule Vastu Sangrahalaya Pune",
+    "osm_ref": "W218078554"
+  },
+  {
+    "key": "train_lokmanya_tilak_museum",
+    "name": "Lokmanya Tilak Museum",
+    "category": "tourist_attraction",
+    "query": "Lokmanya Tilak Museum Pune",
+    "osm_ref": "N5112319421"
+  },
+  {
+    "key": "train_dr_babasaheb_ambedkar_museum",
+    "name": "Dr. Babasaheb Ambedkar Museum",
+    "category": "tourist_attraction",
+    "query": "Dr. Babasaheb Ambedkar Museum Pune",
+    "osm_ref": "W331478719"
+  },
+  {
+    "key": "train_bharat_itihas_sanshodhak_manda",
+    "name": "Bharat Itihas Sanshodhak Mandal",
+    "category": "tourist_attraction",
+    "query": "Bharat Itihas Sanshodhak Mandal Pune",
+    "osm_ref": "W232879052"
+  },
+  {
+    "key": "train_parvati_museum",
+    "name": "Parvati Museum",
+    "category": "tourist_attraction",
+    "query": "Parvati Museum Pune",
+    "osm_ref": "N2081486313"
+  },
+  {
+    "key": "train_rk_laxman_museum",
+    "name": "RK Laxman museum",
+    "category": "tourist_attraction",
+    "query": "RK Laxman museum Pune",
+    "osm_ref": "N13805714808"
+  },
+  {
+    "key": "train_joshi_s_museum_of_miniature_ra",
+    "name": "Joshi's Museum of Miniature Railways",
+    "category": "tourist_attraction",
+    "query": "Joshi's Museum of Miniature Railways Pune",
+    "osm_ref": "N2455119457"
+  }
+]

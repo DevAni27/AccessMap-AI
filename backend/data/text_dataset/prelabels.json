@@ -1,0 +1,362 @@
+{
+ "38d02e95d7": {
+  "about": true,
+  "features": {
+   "accessible_seating": "present",
+   "accessible_toilet_sign": "present"
+  }
+ },
+ "e681009661": {
+  "about": true,
+  "features": {
+   "accessible_seating": "present",
+   "accessible_toilet_sign": "present"
+  }
+ },
+ "4d6e50d8a5": {
+  "about": true,
+  "features": {}
+ },
+ "e8aa81fb67": {
+  "about": true,
+  "features": {}
+ },
+ "1f55182710": {
+  "about": true,
+  "features": {
+   "accessible_parking_sign": "present",
+   "accessible_entrance": "present"
+  }
+ },
+ "a9914f5f5e": {
+  "about": true,
+  "features": {
+   "ramp": "present",
+   "accessible_toilet_sign": "present",
+   "lift_or_elevator_sign": "present"
+  }
+ },
+ "22e27d466d": {
+  "about": true,
+  "features": {}
+ },
+ "9981bb8aa4": {
+  "about": true,
+  "features": {}
+ },
+ "34c1e6127f": {
+  "about": false,
+  "features": {}
+ },
+ "c5744cdcb4": {
+  "about": true,
+  "features": {
+   "accessible_parking_sign": "present",
+   "accessible_entrance": "present",
+   "accessible_seating": "present"
+  }
+ },
+ "45a60cd967": {
+  "about": true,
+  "features": {}
+ },
+ "b254c9ea4c": {
+  "about": true,
+  "features": {
+   "accessible_internal_movement": "present"
+  }
+ },
+ "ab9dd10733": {
+  "about": true,
+  "features": {
+   "accessible_parking_sign": "present",
+   "accessible_toilet_sign": "present",
+   "accessible_seating": "present"
+  }
+ },
+ "a2bf5b6d50": {
+  "about": true,
+  "features": {
+   "accessible_parking_sign": "present"
+  }
+ },
+ "6abc28e9cf": {
+  "about": true,
+  "features": {
+   "accessible_toilet_sign": "present"
+  }
+ },
+ "8961fe04b3": {
+  "about": true,
+  "features": {}
+ },
+ "0336d087b8": {
+  "about": true,
+  "features": {}
+ },
+ "168dc43a20": {
+  "about": true,
+  "features": {
+   "accessible_toilet_sign": "present"
+  }
+ },
+ "e197d498e4": {
+  "about": false,
+  "features": {}
+ },
+ "1095dcefc3": {
+  "about": true,
+  "features": {}
+ },
+ "19ce8eee19": {
+  "about": true,
+  "features": {}
+ },
+ "2df0207c82": {
+  "about": true,
+  "features": {}
+ },
+ "68412e7a22": {
+  "about": true,
+  "features": {}
+ },
+ "a3f8a02784": {
+  "about": true,
+  "features": {}
+ },
+ "a6cf96802c": {
+  "about": true,
+  "features": {}
+ },
+ "6b6eab5c87": {
+  "about": true,
+  "features": {}
+ },
+ "fadb29183f": {
+  "about": true,
+  "features": {}
+ },
+ "54ad474d8d": {
+  "about": true,
+  "features": {}
+ },
+ "94beda4eb4": {
+  "about": true,
+  "features": {}
+ },
+ "d07e373e85": {
+  "about": true,
+  "features": {}
+ },
+ "d05ec39d55": {
+  "about": true,
+  "features": {}
+ },
+ "387d1008ba": {
+  "about": true,
+  "features": {}
+ },
+ "8f3ebe8ffb": {
+  "about": true,
+  "features": {}
+ },
+ "5de4428a6d": {
+  "about": true,
+  "features": {
+   "ramp": "present",
+   "lift_or_elevator_sign": "absent"
+  }
+ },
+ "0f4b6334a0": {
+  "about": true,
+  "features": {
+   "accessible_entrance": "present",
+   "accessible_parking_sign": "present"
+  }
+ },
+ "441547ca16": {
+  "about": true,
+  "features": {}
+ },
+ "343f15de9e": {
+  "about": true,
+  "features": {}
+ },
+ "b0b5c73292": {
+  "about": true,
+  "features": {}
+ },
+ "39671f13c3": {
+  "about": true,
+  "features": {}
+ },
+ "95fc0fb3d9": {
+  "about": true,
+  "features": {}
+ },
+ "b8746d58af": {
+  "about": true,
+  "features": {}
+ },
+ "44f4570908": {
+  "about": true,
+  "features": {}
+ },
+ "103cb75e09": {
+  "about": true,
+  "features": {}
+ },
+ "f3ce6670c5": {
+  "about": true,
+  "features": {}
+ },
+ "4c58e32b7c": {
+  "about": true,
+  "features": {}
+ },
+ "26febd8950": {
+  "about": true,
+  "features": {}
+ },
+ "7d3637e059": {
+  "about": true,
+  "features": {}
+ },
+ "33919f288d": {
+  "about": true,
+  "features": {}
+ },
+ "b79d4debcf": {
+  "about": true,
+  "features": {}
+ },
+ "92299570d7": {
+  "about": true,
+  "features": {}
+ },
+ "2a062069e5": {
+  "about": true,
+  "features": {}
+ },
+ "cebd2e0e39": {
+  "about": true,
+  "features": {}
+ },
+ "dfe5931b03": {
+  "about": true,
+  "features": {
+   "accessible_parking_sign": "present"
+  }
+ },
+ "15d8dfed1f": {
+  "about": true,
+  "features": {}
+ },
+ "731bf15da8": {
+  "about": true,
+  "features": {}
+ },
+ "859fe6cb75": {
+  "about": false,
+  "features": {}
+ },
+ "427e06f003": {
+  "about": true,
+  "features": {
+   "accessible_seating": "present"
+  }
+ },
+ "ca29a7b60a": {
+  "about": true,
+  "features": {
+   "accessible_seating": "present"
+  }
+ },
+ "b7e24033e2": {
+  "about": true,
+  "features": {}
+ },
+ "f8caca6fce": {
+  "about": true,
+  "features": {
+   "accessible_entrance": "present",
+   "ramp": "present",
+   "accessible_internal_movement": "present"
+  }
+ },
+ "a83e561d2d": {
+  "about": true,
+  "features": {
+   "accessible_entrance": "present"
+  }
+ },
+ "37b67fd98d": {
+  "about": true,
+  "features": {
+   "ramp": "present",
+   "accessible_internal_movement": "present"
+  }
+ },
+ "540ac6528d": {
+  "about": true,
+  "features": {}
+ },
+ "b907fcab16": {
+  "about": true,
+  "features": {}
+ },
+ "50399f7b83": {
+  "about": true,
+  "features": {
+   "accessible_parking_sign": "present"
+  }
+ },
+ "1d8c37b48a": {
+  "about": true,
+  "features": {
+   "ramp": "present",
+   "lift_or_elevator_sign": "present"
+  }
+ },
+ "0b02474fea": {
+  "about": true,
+  "features": {}
+ },
+ "8f75cec448": {
+  "about": true,
+  "features": {}
+ },
+ "8b7cda27bf": {
+  "about": true,
+  "features": {
+   "accessible_parking_sign": "present",
+   "accessible_entrance": "present"
+  }
+ },
+ "baad9aad22": {
+  "about": false,
+  "features": {}
+ },
+ "6226977a09": {
+  "about": true,
+  "features": {
+   "accessible_seating": "present"
+  }
+ },
+ "1dac09baa8": {
+  "about": true,
+  "features": {}
+ },
+ "18d26a2c23": {
+  "about": false,
+  "features": {}
+ },
+ "5f85bc0ee4": {
+  "about": true,
+  "features": {}
+ },
+ "cec9f96e96": {
+  "about": true,
+  "features": {}
+ }
+}

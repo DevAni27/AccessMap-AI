@@ -51,16 +51,18 @@ def short_status(status: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", help="comma-separated keys")
+    parser.add_argument("--file", default=str(DEFAULT_FILE), help="places file (default: the 20 benchmark places)")
+    parser.add_argument("--tag", default="", help="suffix for the run folder, e.g. 'training'")
     parser.add_argument("--show-photos", action="store_true", help="list the Commons photo file names")
     parser.add_argument("--skip-search", action="store_true",
                         help="only the official-website source (skips OSM-tag/search/Commons evidence)")
     args = parser.parse_args()
-    entries = load_entries(DEFAULT_FILE)
+    entries = load_entries(Path(args.file))
     if args.only:
         keep = set(args.only.split(","))
         entries = [e for e in entries if e.key in keep]
 
-    run_dir = RUNS_DIR / datetime.now().strftime("%Y%m%d-%H%M")
+    run_dir = RUNS_DIR / (datetime.now().strftime("%Y%m%d-%H%M") + (f"-{args.tag}" if args.tag else ""))
     run_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"{'KEY':15} {'OSM ACC':>7} {'TEXTS':>5} {'SEARCH':7} {'COMMONS':>7} | {'READ':>4} {'ABOUT':>5} {'ACC':>4} | "

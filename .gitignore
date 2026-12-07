@@ -29,3 +29,6 @@ backend/data/evidence_runs/
 
 # web-search answers cached by backend/app/search.py
 backend/data/search_cache/
+
+# trained models (rebuild with backend/scripts/train_text_model.py; ~700 MB)
+backend/models/

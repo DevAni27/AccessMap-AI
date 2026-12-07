@@ -1,0 +1,20 @@
+# Machine-learning stack (Steps 2-4: text model, YOLO, embeddings).
+# Install INTO THE SAME .venv, in two steps (PyTorch first, with CUDA for the RTX 3060):
+#
+#   pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
+#   pip install -r requirements-ml.txt
+#
+# Check the GPU is visible:
+#   python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+# -> True NVIDIA GeForce RTX 3060 ...
+
+transformers==4.46.3        # DistilBERT / DeBERTa fine-tuning (text model)
+accelerate==1.1.1
+sentencepiece>=0.2.0          # DeBERTa-v3 tokenizer
+protobuf>=4.25
+scikit-learn==1.5.2         # metrics (F1, confusion matrix), baselines
+sentence-transformers==3.3.1  # MiniLM embeddings + cross-encoder reranker (RAG)
+ultralytics==8.3.40         # YOLOv8 training and inference
+opencv-python-headless==4.10.0.84  # image preprocessing (blur check, resize)
+imagehash==4.3.1            # near-duplicate photo removal
+roboflow==1.1.49            # dataset download (needs ROBOFLOW_API_KEY)
