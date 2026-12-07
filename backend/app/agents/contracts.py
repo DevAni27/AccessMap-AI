@@ -56,6 +56,15 @@ class OSMTag(BaseModel):
     value: str                      # e.g. "yes" / "limited" / "no"
 
 
+class EvidenceSentence(BaseModel):
+    """One piece of web text about the place, with where it came from.
+    The text model reads these; the report shows them next to each finding."""
+    text: str
+    source: Literal["search snippet", "result page", "official website"]
+    url: str = ""
+    context: str = ""               # page heading / title it appeared under
+
+
 class WebEvidenceOutput(BaseModel):
     location_id: str
     osm_tags: list[OSMTag]
@@ -64,6 +73,9 @@ class WebEvidenceOutput(BaseModel):
     # Pages of the relevant search results (where the snippets came from, and
     # a few more): read in full by app/agents/page_evidence.py.
     source_urls: list[str] = []
+    # Full text for the text model (besides text_snippets): sentences of the
+    # result pages that name the place, and of the official website.
+    sentences: list[EvidenceSentence] = []
     # What each source did: "osm", "web_text", "images" -> "ok..." or
     # "unavailable: <why>". Lets the pipeline tell "searched, nothing there"
     # (a finding) from "the search failed" (a warning, never cached).
@@ -81,6 +93,7 @@ class Observation(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)   # how sure we are the source states this (not how reliable the source is)
     source: Literal["osm", "text", "image"]
     evidence: str                   # OSM tag like "wheelchair=yes", or a verbatim quote from the source text
+    source_url: Optional[str] = None  # the web page the quote comes from (text observations)
 
 
 class TextAnalysisInput(BaseModel):
@@ -88,13 +101,15 @@ class TextAnalysisInput(BaseModel):
     location_name: str
     category: str
     osm_tags: list[OSMTag] = []
-    text_snippets: list[str] = []
+    text_snippets: list[str] = []          # read as "search snippet" sentences
+    sentences: list[EvidenceSentence] = []
 
 
 class TextAnalysisOutput(BaseModel):
     location_id: str
     observations: list[Observation]
-    warnings: list[str] = []        # e.g. "text analysis skipped: Gemini unavailable" — shown, never hidden
+    warnings: list[str] = []        # e.g. "text model not trained" — shown, never hidden
+    sentences_read: int = 0         # sentences the text model looked at
 
 
 # ── Image Analysis Agent (Teammate, builds this) ───────────────────────────

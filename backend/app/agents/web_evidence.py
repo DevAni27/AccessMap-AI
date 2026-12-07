@@ -33,7 +33,7 @@ from dataclasses import dataclass
 
 import requests
 
-from app.agents.contracts import OSMTag, WebEvidenceInput, WebEvidenceOutput
+from app.agents.contracts import EvidenceSentence, OSMTag, WebEvidenceInput, WebEvidenceOutput
 from app.http_utils import USER_AGENT, nominatim_throttle
 from app.search import ddgs_throttle, search_text  # noqa: F401  (ddgs_throttle re-exported for scripts/tests)
 
@@ -501,7 +501,47 @@ def _add_new(target: list[str], urls: list[str]) -> int:
 
 # ── the agent ──────────────────────────────────────────────────────────────
 
-def fetch_web_evidence(input: WebEvidenceInput) -> WebEvidenceOutput:
+def _read_pages(urls: list[str], names: list[str]):
+    from app.agents.page_evidence import read_pages     # imports this module: import late
+    return read_pages(urls, names)
+
+
+def _website_evidence(tags: dict, names: list[str]):
+    from app.agents.website_evidence import collect_website_evidence
+    return collect_website_evidence(tags, names)
+
+
+def _supplementary(status: str) -> str:
+    """Result pages and official websites ADD text; one that cannot be read
+    (a broken TLS setup, a site that times out) is noted, but it must not
+    mark the whole evidence as failed: that would re-collect it forever."""
+    return "not read: " + status.split(":", 1)[1].strip() if status.startswith("unavailable") else status
+
+
+def full_text_sentences(source_urls: list[str], tags: dict, names: list[str],
+                        status: dict[str, str]) -> list[EvidenceSentence]:
+    """Sentences of the relevant result pages and of the official website."""
+    sentences: list[EvidenceSentence] = []
+    try:
+        pages = _read_pages(source_urls, names)
+        sentences += [EvidenceSentence(text=e.text, source="result page", url=e.url, context=e.heading)
+                      for e in pages.excerpts]
+        status["result_pages"] = _supplementary(pages.status)
+    except Exception as e:
+        status["result_pages"] = f"not read: {type(e).__name__}: {e}"
+    try:
+        site = _website_evidence(tags, names)
+        sentences += [EvidenceSentence(text=x.text, source="official website", url=x.url)
+                      for x in site.sentences]
+        status["website"] = _supplementary(site.status)
+    except Exception as e:
+        status["website"] = f"not read: {type(e).__name__}: {e}"
+    return sentences
+
+
+def fetch_web_evidence(input: WebEvidenceInput, full_text: bool = True) -> WebEvidenceOutput:
+    """full_text=False skips reading result pages and the official website
+    (scripts that read them themselves)."""
     status: dict[str, str] = {}
     tags: dict = {}
     alt_names: list[str] = []
@@ -528,6 +568,7 @@ def fetch_web_evidence(input: WebEvidenceInput) -> WebEvidenceOutput:
 
     # 2. Web text
     text_snippets, source_urls, status["web_text"] = search_text_results(names)
+    sentences = full_text_sentences(source_urls, tags, names, status) if full_text else []
 
     # 3. Images, ranked by how sure we are they show THIS place:
     #    a. the place's own Commons category (OSM links it);
@@ -581,6 +622,7 @@ def fetch_web_evidence(input: WebEvidenceInput) -> WebEvidenceOutput:
         image_urls=image_urls,
         text_snippets=text_snippets,
         source_urls=source_urls,
+        sentences=sentences,
         source_status=status,
     )
 

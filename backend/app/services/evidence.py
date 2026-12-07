@@ -2,7 +2,7 @@
 
 from sqlalchemy.orm import Session
 
-from app.agents.contracts import OSMTag, WebEvidenceInput, WebEvidenceOutput
+from app.agents.contracts import EvidenceSentence, OSMTag, WebEvidenceInput, WebEvidenceOutput
 from app.agents.web_evidence import fetch_web_evidence
 from app.models import Evidence, Location
 from app.services.errors import ServiceError
@@ -19,9 +19,12 @@ def latest_evidence(db: Session, location_id: str) -> Evidence | None:
 
 def is_reusable(row: Evidence) -> bool:
     """Stored evidence is worth reusing only if every source worked. Rows from
-    before source statuses existed (NULL) are of unknown quality: redo them."""
+    before source statuses existed (NULL) are of unknown quality, and rows
+    from before full-text reading (sentences NULL) lack most of the text:
+    redo them."""
     status = row.source_status
-    return status is not None and not any(v.startswith("unavailable") for v in status.values())
+    return (status is not None and row.sentences is not None
+            and not any(v.startswith("unavailable") for v in status.values()))
 
 
 def collect_evidence(db: Session, location: Location) -> Evidence:
@@ -45,6 +48,7 @@ def collect_evidence(db: Session, location: Location) -> Evidence:
         image_urls=result.image_urls,
         text_snippets=result.text_snippets,
         source_status=result.source_status,
+        sentences=[s.model_dump() for s in result.sentences],
     )
     db.add(row)
     db.commit()
@@ -58,5 +62,10 @@ def to_web_evidence(row: Evidence) -> WebEvidenceOutput:
         osm_tags=[OSMTag.model_validate(t) for t in (row.osm_tags or [])],
         image_urls=row.image_urls or [],
         text_snippets=row.text_snippets or [],
+        sentences=stored_sentences(row),
         source_status=row.source_status or {},
     )
+
+
+def stored_sentences(row: Evidence) -> list[EvidenceSentence]:
+    return [EvidenceSentence.model_validate(s) for s in (row.sentences or [])]

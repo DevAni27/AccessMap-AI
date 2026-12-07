@@ -31,11 +31,24 @@ def _schema_is_current():
             "The evidence table lacks source_status. Run `python scripts/create_tables.py` first.",
             returncode=2,
         )
+    if "sentences" not in evidence_columns:
+        pytest.exit(
+            "The evidence table lacks sentences. Run `python scripts/create_tables.py` first.",
+            returncode=2,
+        )
     if not inspect(engine).has_table("assessments"):
         pytest.exit(
             "The assessments table is missing. Run `python scripts/create_tables.py` first.",
             returncode=2,
         )
+
+
+@pytest.fixture(autouse=True)
+def _keyword_text_reader(monkeypatch):
+    """Tests never load the real 740 MB text model by accident: the text
+    agent gets the fast keyword reader unless a test passes its own reader."""
+    from app.agents import text_analysis
+    monkeypatch.setattr(text_analysis, "_reader", text_analysis.KeywordReader())
 
 
 @pytest.fixture
@@ -59,4 +72,4 @@ def client(db):
     try:
         yield TestClient(app)
     finally:
-        app.dependency_overrides.clear()
+        app.dependency_overrides.clear()

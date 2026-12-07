@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from app.agents.contracts import (
+    EvidenceSentence,
     FeatureFinding,
     GroundedExplanation,
     GuidelineCitation,
@@ -55,6 +56,7 @@ class Fakes:
 
     def _text(self, inp):
         self.text_calls += 1
+        self.text_input = inp
         return self.text(inp)
 
     def _image(self, inp):
@@ -218,6 +220,15 @@ def test_real_image_agent_failing_keeps_the_rest_and_is_not_complete(monkeypatch
     assert "accessible_entrance" in r.scoring.verified_features
 
 
+def test_sentences_reach_the_text_agent_and_are_counted(fakes):
+    sent = [EvidenceSentence(text="Ramps at the gate of the mall.", source="result page", url="https://p.example/")]
+    fakes.text = lambda inp: TextAnalysisOutput(location_id=inp.location_id, observations=[obs("ramp")], sentences_read=2)
+    r = svc.run_pipeline(LOC, [], [], ["Lifts for visitors."], sentences=sent)
+    assert fakes.text_input.sentences == sent and fakes.text_input.text_snippets == ["Lifts for visitors."]
+    assert (r.evidence.snippet_count, r.evidence.sentence_count, r.evidence.sentences_read) == (1, 1, 2)
+    assert r.pipeline_version == svc.PIPELINE_VERSION
+
+
 # ── API ──────────────────────────────────────────────────────────────────
 
 _ids = itertools.count(1)
@@ -240,6 +251,8 @@ def world(client, db, monkeypatch, fakes):
         return WebEvidenceOutput(location_id=agent_input.location_id,
                                  osm_tags=[OSMTag(key="wheelchair", value="yes")],
                                  image_urls=[], text_snippets=["Ramps available for entry."],
+                                 sentences=[EvidenceSentence(text="Lifts to every floor of the mall.",
+                                                             source="official website", url="https://m.example/")],
                                  source_status=dict(state["status"]))
 
     monkeypatch.setattr(location_store, "resolve_location", resolve)
@@ -328,6 +341,35 @@ def test_evidence_from_before_source_statuses_existed_is_collected_again(client,
     db.flush()
     client.post(f"/locations/{loc_id}/assess")
     assert world["fetches"] == 3                                   # NULL status -> unknown quality -> redo
+
+
+def test_stored_sentences_are_used_by_the_assessment(client, db, world):
+    body = assess(client).json()
+    row = db.query(Evidence).filter(Evidence.location_id == body["location"]["location_id"]).one()
+    assert row.sentences == [{"text": "Lifts to every floor of the mall.", "source": "official website",
+                              "url": "https://m.example/", "context": ""}]
+    assert world["fakes"].text_input.sentences[0].url == "https://m.example/"
+    assert body["evidence"]["sentence_count"] == 1
+
+
+def test_evidence_from_before_full_text_reading_is_collected_again(client, db, world):
+    loc_id = assess(client).json()["location"]["location_id"]
+    db.query(Assessment).filter(Assessment.location_id == loc_id).delete()
+    db.query(Evidence).filter(Evidence.location_id == loc_id).update({"sentences": None})
+    db.flush()
+    client.post(f"/locations/{loc_id}/assess")
+    assert world["fetches"] == 2
+
+
+def test_an_assessment_from_an_older_pipeline_is_redone(client, db, world):
+    first = assess(client).json()
+    row = db.get(Assessment, first["assessment_id"])
+    row.report = {**row.report, "pipeline_version": "1-gemini"}
+    db.flush()
+    second = assess(client).json()
+    assert second["cached"] is False and second["assessment_id"] != first["assessment_id"]
+    assert world["fetches"] == 1                                   # the evidence itself is still good
+    assert assess(client).json()["cached"] is True
 
 
 def test_new_evidence_invalidates_the_cached_assessment(client, world):

@@ -30,6 +30,7 @@ def create_tables() -> None:
     # was first created are added here (idempotent, keeps existing data).
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE evidence ADD COLUMN IF NOT EXISTS source_status JSON"))
+        conn.execute(text("ALTER TABLE evidence ADD COLUMN IF NOT EXISTS sentences JSON"))
 
 
 if __name__ == "__main__":

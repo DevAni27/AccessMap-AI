@@ -60,6 +60,10 @@ class Evidence(Base):
     # What each source did, e.g. {"osm": "ok (looked up W1)", "web_text":
     # "unavailable: ..."}. NULL on rows collected before this existed.
     source_status = Column(JSON, nullable=True)
+    # Full text for the text model: [{"text", "source", "url", "context"}]
+    # from result pages and the official website. NULL on rows collected
+    # before Step 2 (those are collected again).
+    sentences = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

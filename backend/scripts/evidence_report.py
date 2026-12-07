@@ -82,7 +82,7 @@ def main() -> int:
                 out = fetch_web_evidence(WebEvidenceInput(
                     location_id=f"bench_{entry.key}", location_name=entry.name,
                     latitude=float(obj.get("lat", 0) or 0), longitude=float(obj.get("lon", 0) or 0),
-                    osm_ref=entry.osm_ref))
+                    osm_ref=entry.osm_ref), full_text=False)
             osm_name = (obj.get("namedetails") or {}).get("name", "")
             names = [entry.name] + ([osm_name] if osm_name and osm_name != entry.name else [])
             site = collect_website_evidence(tags, names)

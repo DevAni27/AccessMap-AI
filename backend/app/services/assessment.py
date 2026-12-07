@@ -33,6 +33,7 @@ from app.agents.contracts import (
     RAGVerificationOutput,
     ScoringInput,
     TextAnalysisInput,
+    EvidenceSentence,
 )
 from app.agents.scoring import score_location
 from app.agents.text_analysis import analyze_text, observations_from_osm
@@ -45,6 +46,10 @@ from app.services.location_store import get_location, to_output
 
 # Stored assessments and evidence older than this are redone.
 MAX_AGE = timedelta(days=30)
+
+# Bump when the pipeline changes what it concludes; older stored
+# assessments are then redone instead of served from cache.
+PIPELINE_VERSION = "2-text-model"
 
 DEFAULT_IMAGE_CONFIDENCE = 0.5   # detector gave a verdict but no confidence
 
@@ -107,7 +112,9 @@ def run_pipeline(
     text_snippets: list[str],
     collected_at: datetime | None = None,
     source_status: dict[str, str] | None = None,
+    sentences: list[EvidenceSentence] | None = None,
 ) -> AssessmentReport:
+    sentences = sentences or []
     source_status = source_status or {}
     # A source that FAILED is different from one that found nothing: it makes
     # the report incomplete (so it is not cached and a retry re-collects it).
@@ -117,13 +124,16 @@ def run_pipeline(
     ]
 
     # 1. Text + OSM tags
+    sentences_read = 0
     try:
         text_result = analyze_text(TextAnalysisInput(
             location_id=location.location_id, location_name=location.name,
             category=location.category, osm_tags=osm_tags, text_snippets=text_snippets,
+            sentences=sentences,
         ))
         observations = list(text_result.observations)
         warnings.extend(text_result.warnings)
+        sentences_read = text_result.sentences_read
     except Exception as e:
         warnings.append(f"text analysis failed ({e}); only OpenStreetMap tags were used")
         observations = observations_from_osm(osm_tags)
@@ -161,12 +171,14 @@ def run_pipeline(
         explanations=explanations,
         evidence=EvidenceSummary(
             osm_tag_count=len(osm_tags), image_count=len(image_urls),
-            snippet_count=len(text_snippets), collected_at=collected_at,
+            snippet_count=len(text_snippets), sentence_count=len(sentences),
+            sentences_read=sentences_read, collected_at=collected_at,
             sources=source_status,
         ),
         warnings=warnings,
         complete=not warnings,
         generated_at=datetime.utcnow(),
+        pipeline_version=PIPELINE_VERSION,
     )
 
 
@@ -201,6 +213,8 @@ def _usable_cached_assessment(db: Session, location_id: str) -> Assessment | Non
     )
     if row is None or not _is_fresh(row.created_at):
         return None
+    if (row.report or {}).get("pipeline_version") != PIPELINE_VERSION:
+        return None                                 # made by an older pipeline
     newer_evidence = (
         db.query(Evidence.id)
         .filter(Evidence.location_id == location_id, Evidence.created_at > row.created_at)
@@ -229,6 +243,7 @@ def assess_location(db: Session, location: Location, refresh: bool = False) -> A
         text_snippets=evidence.text_snippets or [],
         collected_at=evidence.created_at,
         source_status=evidence.source_status or {},
+        sentences=evidence_service.stored_sentences(evidence),
     )
 
     row = Assessment(

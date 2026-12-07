@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.agents.contracts import (
     CategoryScore,
+    EvidenceSentence,
     GroundedExplanation,
     LocationResolutionOutput,
     Observation,
@@ -29,12 +30,13 @@ class EvidenceRead(BaseModel):
     osm_tags: list[OSMTag]
     image_urls: list[str]
     text_snippets: list[str]
+    sentences: list[EvidenceSentence] = []
     source_status: dict[str, str]
     created_at: datetime
 
     # The JSON columns are nullable in the database; the API always
     # presents "no data" as an empty list, never null.
-    @field_validator("osm_tags", "image_urls", "text_snippets", mode="before")
+    @field_validator("osm_tags", "image_urls", "text_snippets", "sentences", mode="before")
     @classmethod
     def _none_to_empty_list(cls, value):
         return [] if value is None else value
@@ -50,6 +52,8 @@ class EvidenceSummary(BaseModel):
     osm_tag_count: int
     image_count: int
     snippet_count: int
+    sentence_count: int = 0          # result-page and website sentences
+    sentences_read: int = 0          # what the text model actually read (accessibility-related first, capped)
     collected_at: datetime | None = None
     # What each evidence source did ("ok..." or "unavailable: why")
     sources: dict[str, str] = {}
@@ -68,6 +72,9 @@ class AssessmentReport(BaseModel):
     warnings: list[str] = []
     complete: bool
     generated_at: datetime
+    # Which version of the pipeline made it: a stored assessment from an
+    # older pipeline (e.g. Gemini text analysis) is never served from cache.
+    pipeline_version: str = ""
 
 
 class AssessmentResponse(AssessmentReport):

@@ -19,6 +19,12 @@ class NoResults(Exception):
 def no_throttle(monkeypatch):
     monkeypatch.setattr(we.ddgs_throttle, "wait", lambda: None)
     monkeypatch.setattr(we.nominatim_throttle, "wait", lambda: None)
+    # reading result pages / official websites is tested on its own below
+    from app.agents.page_evidence import PageEvidence
+    from app.agents.website_evidence import WebsiteEvidence
+    monkeypatch.setattr(we, "_read_pages", lambda urls, names: PageEvidence(status="ok: no relevant result pages to read"))
+    monkeypatch.setattr(we, "_website_evidence",
+                        lambda tags, names: WebsiteEvidence(website=None, found_via="none", status="ok: none"))
 
 
 def result(title="", body="", href=""):
@@ -613,3 +619,45 @@ def test_the_same_photo_found_twice_is_kept_once(world):
     world["images"] = [we.CommonsFile("https://u/x/German_Bakery_Pune.jpg", "File:German_Bakery_Pune.jpg")]
     out = we.fetch_web_evidence(make_input(name="German Bakery"))
     assert out.image_urls == ["https://u/x/German_Bakery_Pune.jpg"]
+
+
+# ── full text: result pages + official website ───────────────────────────
+
+def test_full_text_sentences_keep_their_source_url_and_heading(monkeypatch):
+    from app.agents.page_evidence import Excerpt, PageEvidence
+    from app.agents.website_evidence import Sentence, WebsiteEvidence
+    monkeypatch.setattr(we, "_read_pages", lambda urls, names: PageEvidence(
+        excerpts=[Excerpt("Ramps at the main gate of the mall.", "https://p.example/", "Facilities", True)],
+        status="ok (1 of 1 pages read)"))
+    monkeypatch.setattr(we, "_website_evidence", lambda tags, names: WebsiteEvidence(
+        website="https://mall.example/", found_via="osm",
+        sentences=[Sentence("Lifts to every floor.", "https://mall.example/facilities", True)], status="ok"))
+    status = {}
+    out = we.full_text_sentences(["https://p.example/"], {}, ["Mall"], status)
+    assert [(s.source, s.url, s.context) for s in out] == [
+        ("result page", "https://p.example/", "Facilities"), ("official website", "https://mall.example/facilities", "")]
+    assert status == {"result_pages": "ok (1 of 1 pages read)", "website": "ok"}
+
+
+def test_unreadable_pages_or_website_are_noted_but_never_unavailable(monkeypatch):
+    from app.agents.website_evidence import WebsiteEvidence
+    monkeypatch.setattr(we, "_read_pages", lambda urls, names: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(we, "_website_evidence", lambda tags, names: WebsiteEvidence(
+        website=None, found_via="none", status="unavailable: SSLError: bad certificate"))
+    status = {}
+    assert we.full_text_sentences([], {}, ["Mall"], status) == []
+    assert status == {"result_pages": "not read: RuntimeError: boom", "website": "not read: SSLError: bad certificate"}
+    assert not any(v.startswith("unavailable") for v in status.values())
+
+
+def test_fetch_includes_full_text_unless_asked_not_to(monkeypatch):
+    from app.agents.contracts import EvidenceSentence
+    calls = []
+    monkeypatch.setattr(we, "full_text_sentences", lambda urls, tags, names, status: calls.append(names) or
+                        [EvidenceSentence(text="Lifts to every floor.", source="official website")])
+    monkeypatch.setattr(we, "_lookup_object", lambda ref: None)
+    monkeypatch.setattr(we, "_ddgs_text", lambda q, n: [])
+    monkeypatch.setattr(we, "_commons_files_near", lambda *a, **k: [])
+    monkeypatch.setattr(we, "_search_commons_files", lambda *a, **k: [])
+    assert [s.text for s in we.fetch_web_evidence(make_input()).sentences] == ["Lifts to every floor."]
+    assert we.fetch_web_evidence(make_input(), full_text=False).sentences == [] and len(calls) == 1

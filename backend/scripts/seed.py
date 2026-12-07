@@ -1,6 +1,7 @@
 """
 Seed the curated demo places: store each one, collect its evidence, assess
-it and save the assessment. Needs the database, internet and Gemini.
+it and save the assessment. Needs the database and internet (Gemini only
+for the photo and guideline agents until Steps 3-4 replace it).
 
     python scripts/seed.py --only ruby_hall,phoenix     try two places first
     python scripts/seed.py                              all 20 (~10-15 min)

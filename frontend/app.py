@@ -9,9 +9,11 @@ A thin client: every number on screen comes from the FastAPI backend.
 Set ACCESSMAP_API if the backend is not on http://localhost:8000.
 """
 
+import html
 import os
 import re
 from datetime import datetime
+from urllib.parse import urlsplit
 
 import altair as alt
 import pandas as pd
@@ -20,7 +22,7 @@ import requests
 import streamlit as st
 
 API = os.environ.get("ACCESSMAP_API", "http://localhost:8000").rstrip("/")
-ASSESS_TIMEOUT = 300      # a new place: evidence collection + 3-4 Gemini calls
+ASSESS_TIMEOUT = 300      # a new place: evidence collection (search, result pages, website) + models
 
 FEATURE_ORDER = [
     "accessible_entrance", "stairs", "ramp", "lift_or_elevator_sign", "handrail",
@@ -171,7 +173,7 @@ def score_header(report):
     c3.metric("Confidence", f"{s['confidence_score']:.0f}%")
     ev = report["evidence"]
     c4.markdown("<span class='muted'>Evidence used</span>", unsafe_allow_html=True)
-    c4.markdown(f"{ev['osm_tag_count']} map tags  \n{ev['snippet_count']} web texts  \n{ev['image_count']} photos")
+    c4.markdown(f"{ev['osm_tag_count']} map tags  \n{ev['snippet_count'] + ev.get('sentence_count', 0)} web texts  \n{ev['image_count']} photos")
 
     if level == "insufficient":
         st.warning("Not enough evidence about this place. Categories without evidence count as a neutral 50, "
@@ -216,6 +218,23 @@ STATUS_TEXT = {
 }
 
 
+def evidence_lines(feature, observations, limit=4):
+    """Each piece of evidence for a feature: the OSM tag, or the sentence the
+    text model read with a link to the page it is on."""
+    lines = []
+    for o in sorted((o for o in observations if o["feature"] == feature), key=lambda o: -o["confidence"])[:limit]:
+        verdict = "says yes" if o["status"] == "detected" else "says no"
+        text = html.escape(o["evidence"] if len(o["evidence"]) <= 220 else o["evidence"][:217] + "...")
+        if o["source"] == "text":
+            url = o.get("source_url")
+            where = (f"<a href='{html.escape(url, quote=True)}' target='_blank'>{html.escape(urlsplit(url).netloc)}</a>"
+                     if url else "search result")
+            lines.append(f"<span class='muted'>• text model {verdict} ({o['confidence']:.2f}): “{text}” — {where}</span>")
+        else:
+            lines.append(f"<span class='muted'>• {SOURCE_NAMES.get(o['source'], o['source'])} {verdict}: {text}</span>")
+    return lines
+
+
 def features_tab(report):
     feats = {f["feature"]: f for f in report["scoring"].get("features", [])}
     ordered = [feats[k] for k in FEATURE_ORDER if k in feats] + [f for k, f in feats.items() if k not in FEATURE_ORDER]
@@ -229,8 +248,8 @@ def features_tab(report):
         with st.container(border=True):
             st.markdown(f"**{f['label']}** &nbsp; {status} &nbsp; <span class='muted'>from {sources}</span>",
                         unsafe_allow_html=True)
-            for e in f.get("evidence", [])[:3]:
-                st.markdown(f"<span class='muted'>• {e}</span>", unsafe_allow_html=True)
+            for line in evidence_lines(f["feature"], report.get("observations", [])):
+                st.markdown(line, unsafe_allow_html=True)
     if unverified:
         st.markdown(f"**Not verified** <span class='muted'>(no evidence either way; never counted as absent):</span> "
                     f"{', '.join(unverified)}", unsafe_allow_html=True)
@@ -319,7 +338,7 @@ def sources_footer(report):
         for source, status in (report["evidence"].get("sources") or {}).items():
             st.write(f"**{source}**: {status}")
         st.write("Agents: location resolution (OpenStreetMap) → evidence retrieval (OSM tags, web search, "
-                 "Wikimedia Commons) → text analysis (rules + Gemini, quotes verified) → image analysis "
+                 "Wikimedia Commons) → text analysis (OSM rules + our fine-tuned DeBERTa text model, every finding linked to its sentence) → image analysis "
                  "(Gemini vision) → evidence fusion & scoring → guideline verification (RAG over the "
                  "Harmonised Guidelines 2021).")
 
