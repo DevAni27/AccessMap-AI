@@ -32,3 +32,11 @@ backend/data/search_cache/
 
 # trained models (rebuild with backend/scripts/train_text_model.py; ~700 MB)
 backend/models/
+
+# photo model training data (rebuild with backend/scripts/prepare_yolo_data.py)
+backend/data/yolo/raw/
+backend/data/yolo/merged/
+
+# YOLO base weights downloaded by ultralytics, preview images
+backend/*.pt
+backend/data/yolo/preview/

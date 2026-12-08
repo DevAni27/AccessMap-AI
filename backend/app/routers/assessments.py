@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.schemas import AlternativesResponse, AssessmentResponse, AssessRequest, PlaceSummary
+from app.schemas import AlternativesResponse, AssessmentResponse, AssessRequest, DiscoveryResponse, PlaceSummary
 from app.services import assessment as assessment_service
 from app.services import recommendation
 from app.services.location_store import get_location, resolve_and_store
@@ -44,6 +44,19 @@ def get_alternatives(
     """Nearby places of the same category that are more accessible (by their
     stored assessments), best first, each with the reasons it is suggested."""
     return recommendation.find_alternatives(db, location_id, radius_km, limit, better_only)
+
+
+@router.post("/locations/{location_id}/discover", response_model=DiscoveryResponse)
+def discover_alternatives(
+    location_id: str,
+    radius_km: float = Query(3.0, gt=0, le=recommendation.DISCOVERY_MAX_RADIUS_KM),
+    assess: int = Query(recommendation.DISCOVERY_ASSESS_LIMIT, ge=0, le=5),
+    db: Session = Depends(get_db),
+):
+    """Find same-category places near this one in OpenStreetMap, store them,
+    assess up to `assess` new ones (slow: about a minute each), then return
+    the recommendations. Places found once stay stored for later searches."""
+    return recommendation.discover_alternatives(db, location_id, radius_km, assess)
 
 
 @router.get("/places", response_model=list[PlaceSummary])

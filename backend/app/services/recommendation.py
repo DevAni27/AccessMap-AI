@@ -13,15 +13,26 @@ Rules (kept simple so every suggestion can be explained):
   * Ranked by overall score, then confidence, then distance.
   * The assessment used for each place is its latest COMPLETE one, falling
     back to the latest incomplete one (same preference as the cache).
+
+Discovery (Step 5): discover_alternatives() first asks the Place Discovery
+agent for every same-category place OpenStreetMap knows around the target,
+stores them, ASSESSES a few that have no assessment yet (most promising
+first), then recommends as above. So any place a user searches for gets
+real alternatives, not only the seeded ones.
 """
+
+import uuid
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.agents import place_discovery
+from app.agents.contracts import LocationResolutionOutput
 from app.features import FEATURES, SCORING_CATEGORIES
 from app.models import Assessment, Location
-from app.schemas import Alternative, AlternativesResponse, PlaceSummary
-from app.services.location_store import get_location
+from app.schemas import Alternative, AlternativesResponse, DiscoveryResponse, PlaceSummary
+from app.services.errors import ServiceError
+from app.services.location_store import get_location, store_resolved
 
 DEFAULT_RADIUS_KM = 10.0
 MAX_RADIUS_KM = 50.0
@@ -131,3 +142,59 @@ def find_alternatives(db: Session, location_id: str, radius_km: float = DEFAULT_
         note = (f"No assessed {what}{target_location.category} with enough evidence within {radius_km:g} km. "
                 f"Try a larger radius or assess more places nearby.")
     return AlternativesResponse(target=target, radius_km=radius_km, alternatives=alternatives, note=note)
+
+
+DISCOVERY_MAX_RADIUS_KM = 10.0
+DISCOVERY_STORE_LIMIT = 25      # candidates stored per discovery (cheap)
+DISCOVERY_ASSESS_LIMIT = 3      # full assessments per discovery (about a minute each)
+
+
+def _assess(db: Session, location: Location):
+    from app.services.assessment import assess_location     # late import: assessment imports nothing from here
+    return assess_location(db, location)
+
+
+def discover_alternatives(db: Session, location_id: str, radius_km: float = 3.0, assess: int = DISCOVERY_ASSESS_LIMIT,
+                          nearby=None, assess_one=None) -> DiscoveryResponse:
+    nearby = nearby or place_discovery.nearby_places
+    assess_one = assess_one or _assess
+    target = get_location(db, location_id)
+    radius_km = min(max(radius_km, 0.2), DISCOVERY_MAX_RADIUS_KM)
+    try:
+        found = nearby(target.category, target.latitude, target.longitude, int(radius_km * 1000))
+    except place_discovery.DiscoveryError as e:
+        raise ServiceError(502, str(e))
+    found = [p for p in found if p.osm_ref != target.osm_ref and p.name.casefold() != target.name.casefold()]
+
+    stored_new, candidates = 0, []
+    for p in found[:DISCOVERY_STORE_LIMIT]:
+        resolved, created = store_resolved(db, LocationResolutionOutput(
+            location_id=f"loc_{uuid.uuid4().hex[:12]}", name=p.name, category=p.category,
+            latitude=p.latitude, longitude=p.longitude, address=p.address, osm_ref=p.osm_ref))
+        stored_new += created
+        if resolved.location_id != location_id:
+            candidates.append(resolved.location_id)
+
+    already = latest_assessments(db, candidates)
+    assessed, failed, assessed_ids = [], [], []
+    for cid in candidates:
+        if len(assessed) + len(failed) >= max(assess, 0):
+            break
+        if cid in already:
+            continue
+        location = db.get(Location, cid)
+        try:
+            assess_one(db, location)
+            assessed.append(location.name)
+            assessed_ids.append(cid)
+        except ServiceError as e:
+            failed.append(f"{location.name}: {e.detail}")
+        except Exception as e:                       # one place failing never stops the others
+            failed.append(f"{location.name}: {type(e).__name__}: {e}")
+
+    latest = latest_assessments(db, assessed_ids)
+    assessed_places = [summarize(db.get(Location, i), latest.get(i)) for i in assessed_ids]
+    return DiscoveryResponse(radius_km=radius_km, found=len(found), source=found[0].source if found else "",
+                             stored_new=stored_new, assessed=assessed, assessed_places=assessed_places,
+                             failed=failed,
+                             alternatives=find_alternatives(db, location_id, radius_km, limit=5))

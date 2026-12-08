@@ -16,10 +16,18 @@ Retrieval is two-stage and fully local (no model download, no API call):
      If routing finds nothing (e.g. the PDF's numbering differs), it falls
      back to BM25 over the whole corpus.
 
-Why BM25 and not embeddings: the vocabulary here is technical and literal
-("ramp", "gradient", "handrail", "grab bar"), the corpus is one document,
-and lexical scores are explainable in a viva. It also keeps the backend
-free of a 400 MB torch install.
+Step 4 adds the semantic half (HybridRetriever below):
+  3. Dense retrieval: every clause is embedded once with MiniLM (384-d) and
+     stored in Postgres with pgvector (scripts/build_guideline_index.py);
+     the feature query is embedded and the nearest clauses are found with
+     pgvector's cosine distance, inside the routed sections.
+  4. Reciprocal rank fusion of the BM25 and dense rankings: a clause that
+     both methods like comes first, and neither method's raw score scale
+     matters.
+  5. A cross-encoder re-reads the few fused candidates together with the
+     query and puts the most relevant first.
+Each later stage is optional: without the database table the vectors are
+computed in memory; without the models it is BM25 alone (and says so).
 """
 
 import json
@@ -156,3 +164,129 @@ def load_clauses(path: Path = CORPUS_PATH) -> list[Clause]:
 @lru_cache(maxsize=1)
 def get_index() -> GuidelineIndex:
     return GuidelineIndex(load_clauses())
+
+
+# ── hybrid retrieval (Step 4) ─────────────────────────────────────────────
+RRF_K = 60           # the usual reciprocal-rank-fusion constant
+CANDIDATES = 8       # fused candidates the cross-encoder re-reads
+
+
+def clause_text(c: Clause) -> str:
+    """What is embedded / re-ranked for a clause."""
+    return f"{c.title}. {c.text}"
+
+
+def feature_query(feature: str, category: str = "") -> str:
+    return f"{FEATURE_QUERIES.get(feature, feature.replace('_', ' '))} {category}".strip()
+
+
+def rrf(*rankings: list[str], k: int = RRF_K) -> list[str]:
+    """Reciprocal rank fusion: score(d) = sum over rankings of 1 / (k + rank)."""
+    score: dict[str, float] = {}
+    for ranking in rankings:
+        for rank, doc in enumerate(ranking, start=1):
+            score[doc] = score.get(doc, 0.0) + 1.0 / (k + rank)
+    return sorted(score, key=lambda d: (-score[d], d))
+
+
+class MemoryVectorStore:
+    """Clause vectors in memory (normalised, so cosine = dot product)."""
+    kind = "in-memory vectors"
+
+    def __init__(self, ids: list[str], vectors: list[list[float]]):
+        self.vectors = dict(zip(ids, vectors))
+
+    def nearest(self, query: list[float], ids: list[str] | None, k: int) -> list[str]:
+        pool = ids if ids is not None else list(self.vectors)
+        scored = [(sum(a * b for a, b in zip(query, self.vectors[i])), i) for i in pool if i in self.vectors]
+        scored.sort(key=lambda t: (-t[0], t[1]))
+        return [i for _, i in scored[:k]]
+
+
+class HybridRetriever:
+    """BM25 + dense vectors (pgvector or memory), fused, then re-ranked.
+    embedder / store / reranker may be None: that stage is then skipped."""
+
+    def __init__(self, index: GuidelineIndex, embedder=None, store=None, reranker=None):
+        self.index = index
+        self.embedder = embedder if store is not None else None
+        self.store = store
+        self.reranker = reranker
+        self.by_id = {c.id: c for c in index.clauses}
+
+    @property
+    def method(self) -> str:
+        parts = ["BM25"]
+        if self.store is not None:
+            parts.append(f"MiniLM embeddings ({self.store.kind})")
+        if self.reranker is not None:
+            parts.append("cross-encoder re-ranking")
+        return " + ".join(parts)
+
+    def ranked(self, query: str, sections: tuple[str, ...] | None, k: int,
+               use_bm25: bool = True, use_dense: bool = True, use_rerank: bool = True) -> list[Clause]:
+        pool = [c.id for c in self.index.clauses if sections is None or c.in_sections(sections)]
+        rankings = []
+        if use_bm25:
+            rankings.append([c.id for c in self.index.search(query, CANDIDATES * 2, sections)])
+        if use_dense and self.store is not None:
+            vector = self.embedder.encode([query])[0]
+            rankings.append(self.store.nearest(vector, pool, CANDIDATES * 2))
+        fused = [self.by_id[i] for i in rrf(*rankings)[:CANDIDATES] if i in self.by_id]
+        if use_rerank and self.reranker is not None and len(fused) > 1:
+            scores = self.reranker.score(query, [clause_text(c) for c in fused])
+            fused = [c for _, c in sorted(zip(scores, fused), key=lambda t: -t[0])]
+        return fused[:k]
+
+    def for_feature(self, feature: str, category: str = "", k: int = 3) -> list[Clause]:
+        query = feature_query(feature, category)
+        sections = FEATURE_SECTIONS.get(feature)
+        hits = self.ranked(query, sections, k) if sections else []
+        return hits or self.ranked(query, None, k)
+
+
+_REQUIREMENT = re.compile(r"\b(shall|should|must|minimum|maximum|at least|not (be )?(less|more) than|not exceed|"
+                          r"provided|required|mm|cm|m\b|%|1:\d+)", re.IGNORECASE)
+_OFF_TOPIC = re.compile(r"\bTable \d|\bchild(ren)?\b|\burinals?\b|^\(?refer|^see ", re.IGNORECASE)
+# 4+ capitalised words in a row inside a sentence = labels of a figure that the
+# PDF extraction ran into the text ("it shall Warning Tiles Landing Up Landing be")
+_FIGURE_LABELS = re.compile(r"\b[a-z]+ (?:[A-Z][a-z]+ ){3,}[a-z]")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.;])\s+(?=[A-Z(a-z0-9])")
+
+
+def sentences_of(text: str) -> list[str]:
+    parts = [" ".join(p.split()) for p in _SENTENCE_SPLIT.split(text)]
+    return [p for p in parts if 25 <= len(p) <= 320]
+
+
+def requirement_sentences(query: str, clauses: list[Clause], reranker=None, n: int = 1) -> list[tuple[str, Clause]]:
+    """The clause sentence(s) that best state a requirement for the query:
+    verbatim, so every number in an explanation is the guideline's own."""
+    candidates = [(s, c) for c in clauses for s in sentences_of(c.text)]
+    if not candidates:
+        return [(" ".join(c.text.split())[:300], c) for c in clauses[:n]]
+    if reranker is not None:
+        relevance = reranker.score(query, [s for s, _ in candidates])
+    else:
+        q = set(tokenize(query))
+        relevance = [len(q & set(tokenize(s))) for s, _ in candidates]
+    # Tiers first, model score only within a tier (a cross-encoder's raw
+    # scores are logits on an arbitrary scale, so a fixed bonus cannot
+    # outweigh them): 0 = clean requirement ("shall", a dimension),
+    # 1 = clean description, 2 = off-topic (children's sizes, urinals,
+    # table dumps, "refer to") or PDF figure labels run into the text.
+    def tier(sentence: str) -> int:
+        if _OFF_TOPIC.search(sentence) or _FIGURE_LABELS.search(sentence):
+            return 2
+        return 0 if _REQUIREMENT.search(sentence) else 1
+
+    rank = sorted(range(len(candidates)),
+                  key=lambda i: (tier(candidates[i][0]), -relevance[i], clauses.index(candidates[i][1]), i))
+    picked, used = [], set()
+    for i in rank:
+        if candidates[i][0] not in used:
+            used.add(candidates[i][0])
+            picked.append(candidates[i])
+        if len(picked) == n:
+            break
+    return picked

@@ -49,7 +49,7 @@ MAX_AGE = timedelta(days=30)
 
 # Bump when the pipeline changes what it concludes; older stored
 # assessments are then redone instead of served from cache.
-PIPELINE_VERSION = "2-text-model"
+PIPELINE_VERSION = "4-no-llm"
 
 DEFAULT_IMAGE_CONFIDENCE = 0.5   # detector gave a verdict but no confidence
 
@@ -139,11 +139,14 @@ def run_pipeline(
         observations = observations_from_osm(osm_tags)
 
     # 2. Images (only when there are any)
+    photos = []
     if image_urls:
         try:
-            observations.extend(image_observations(_analyze_images(ImageAnalysisInput(
+            image_result = _analyze_images(ImageAnalysisInput(
                 location_id=location.location_id, location_name=location.name, image_urls=image_urls,
-            ))))
+            ))
+            observations.extend(image_observations(image_result))
+            photos = image_result.photos
         except Exception as e:
             warnings.append(f"image analysis skipped: {e}")
 
@@ -179,6 +182,7 @@ def run_pipeline(
         complete=not warnings,
         generated_at=datetime.utcnow(),
         pipeline_version=PIPELINE_VERSION,
+        photos=photos,
     )
 
 

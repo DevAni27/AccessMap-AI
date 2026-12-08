@@ -1,13 +1,15 @@
-"""Image Analysis agent with the network and Gemini replaced by fakes."""
+"""Image Analysis agent: downloads, pixel checks, scenes and detections, with
+the network and both models (CLIP, YOLO) replaced by fakes."""
 
-import math
+import io
+import random
 
 import pytest
 import requests
 
 from app.agents import image_analysis as ia
-from app.agents.contracts import ACCESSIBILITY_FEATURE_CLASSES, FeatureFinding, ImageAnalysisInput, ImageAnalysisOutput
-from app.llm_client import LLMError
+from app.agents.contracts import (ACCESSIBILITY_FEATURE_CLASSES, Detection, FeatureFinding, ImageAnalysisInput,
+                                  ImageAnalysisOutput)
 
 JPEG = b"\xff\xd8\xff\xe0" + b"j" * 20
 PNG = b"\x89PNG\r\n\x1a\n" + b"p" * 20
@@ -22,19 +24,56 @@ def http_error(code):
     return requests.HTTPError(f"{code} error", response=response)
 
 
+def photo(seed=0, size=(320, 240), flat=False):
+    """A real JPEG: random noise (sharp, distinct per seed) or one flat colour (blurry)."""
+    from PIL import Image
+    rng = random.Random(seed)
+    if flat:
+        img = Image.new("RGB", size, (120, 120, 120))
+    else:
+        img = Image.frombytes("RGB", size, bytes(rng.randrange(256) for _ in range(size[0] * size[1] * 3)))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=95)
+    return buf.getvalue()
+
+
 @pytest.fixture(autouse=True)
 def no_throttle(monkeypatch):
     monkeypatch.setattr(ia.wikimedia_throttle, "wait", lambda: None)
+
+
+class FakeDetector:
+    def __init__(self, boxes=None, error=None):
+        self.boxes = boxes or {}            # photo index (0-based, among analysed photos) -> [Detection]
+        self.error = error
+        self.seen = 0
+
+    def detect(self, images):
+        if self.error:
+            raise self.error
+        self.seen += len(images)
+        return [self.boxes.get(i, []) for i in range(len(images))]
+
+
+class FakeScenes:
+    def __init__(self, answers=None):
+        self.answers = answers or {}        # photo index (0-based, among sharp photos) -> (scene, relevance, other)
+
+    def classify(self, images):
+        return [self.answers.get(i, ("exterior", 0.9, "a portrait")) for i in range(len(images))]
+
+
+def det(label, confidence=0.8):
+    return Detection(label=label, confidence=confidence, box=[0.1, 0.1, 0.5, 0.5])
 
 
 class Fakes:
     def __init__(self, monkeypatch):
         self.files: dict[str, bytes | Exception] = {}
         self.fetched: list[str] = []
-        self.answer = {"photos": [], "findings": []}
-        self.calls: list[tuple[str, list]] = []
+        self.detector = FakeDetector()
+        self.scenes = FakeScenes()
         monkeypatch.setattr(ia, "_fetch", self._fetch)
-        monkeypatch.setattr(ia, "generate_json", self._generate)
 
     def _fetch(self, url):
         self.fetched.append(url)
@@ -43,28 +82,22 @@ class Fakes:
             raise outcome
         return outcome
 
-    def _generate(self, prompt, images=None, retries=3):
-        self.calls.append((prompt, images))
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return self.answer
-
 
 @pytest.fixture
 def fakes(monkeypatch):
     return Fakes(monkeypatch)
 
 
-def run(urls, name="Shaniwar Wada"):
-    return ia.analyze_images(ImageAnalysisInput(location_id="loc_1", location_name=name, image_urls=urls))
+def run(fakes, urls, name="Shaniwar Wada"):
+    return ia.analyze_images(ImageAnalysisInput(location_id="loc_1", location_name=name, image_urls=urls),
+                             detector=fakes.detector, scene_model=fakes.scenes)
 
 
-def photos(*shows):
-    return [{"photo": k, "shows_place": s, "description": f"view {k}"} for k, s in enumerate(shows, 1)]
-
-
-def finding(feature, photo, status="present", confidence=0.9, what="seen"):
-    return {"feature": feature, "photo": photo, "status": status, "confidence": confidence, "what": what}
+def serve(fakes, n, start=0):
+    urls = [f"https://x/{i}.jpg" for i in range(start, start + n)]
+    for i, u in enumerate(urls, start=start):
+        fakes.files[u] = photo(i)
+    return urls
 
 
 # ── downloading ─────────────────────────────────────────────────────────
@@ -78,9 +111,9 @@ def test_tracking_parameters_are_dropped_before_the_thumbnail_rewrite():
 
 
 def test_tracked_urls_are_downloaded_as_thumbnails_and_reported_clean(fakes):
-    fakes.files[THUMB] = JPEG
-    fakes.answer = {"photos": photos(True), "findings": [finding("stairs", 1)]}
-    out = run([COMMONS + "?utm_source=x", COMMONS])                 # same file twice
+    fakes.files[THUMB] = photo(7)
+    fakes.detector.boxes = {0: [det("stairs")]}
+    out = run(fakes, [COMMONS + "?utm_source=x", COMMONS])          # same file twice
     assert fakes.fetched == [THUMB] and out.processed_image_count == 1
     assert out.features["stairs"].source_images == [COMMONS]
 
@@ -203,180 +236,149 @@ def test_retry_after_parsing(value, expected):
 # ── the agent ───────────────────────────────────────────────────────────
 
 def test_no_urls_means_nothing_verified_and_no_model_call(fakes):
-    out = run([])
-    assert out.processed_image_count == 0 and fakes.calls == []
+    out = run(fakes, [])
+    assert out.processed_image_count == 0 and fakes.detector.seen == 0
     assert set(out.features) == set(ACCESSIBILITY_FEATURE_CLASSES)
     assert all(f.detected is None for f in out.features.values())
 
 
 def test_every_download_failing_is_an_error_not_an_empty_result(fakes):
     with pytest.raises(ia.ImageAnalysisError, match="none of the 2 photos"):
-        run(["https://x/1.jpg", "https://x/2.jpg"])
-    assert fakes.calls == []
+        run(fakes, ["https://x/1.jpg", "https://x/2.jpg"])
+    assert fakes.detector.seen == 0
 
 
-def test_failed_downloads_are_skipped_and_photo_numbers_follow_the_sent_photos(fakes):
-    fakes.files["https://x/2.jpg"] = JPEG
-    fakes.files["https://x/3.jpg"] = PNG
-    fakes.answer = {"photos": photos(True, True), "findings": [finding("ramp", 2)]}
-    out = run(["https://x/1.jpg", "https://x/2.jpg", "https://x/3.jpg"])
+def test_a_missing_photo_model_is_an_error_that_says_how_to_train_it(fakes, monkeypatch, tmp_path):
+    serve(fakes, 1)
+    monkeypatch.setattr(ia, "_detector", None)
+    monkeypatch.setattr(ia, "YOLO_WEIGHTS", tmp_path / "accessibility.pt")
+    monkeypatch.setattr(ia.Detector.__init__, "__defaults__", (tmp_path / "accessibility.pt",))
+    with pytest.raises(ia.ImageAnalysisError, match="train_yolo.py"):
+        ia.analyze_images(ImageAnalysisInput(location_id="l", location_name="P", image_urls=["https://x/0.jpg"]),
+                          scene_model=fakes.scenes)
+
+
+def test_detections_become_features_with_their_photo(fakes):
+    urls = serve(fakes, 2)
+    fakes.detector.boxes = {1: [det("ramp", 0.9), det("handrail", 0.6)]}
+    out = run(fakes, urls)
     assert out.processed_image_count == 2
-    assert fakes.calls[0][1] == [(JPEG, "image/jpeg"), (PNG, "image/png")]
-    assert out.features["ramp"].source_images == ["https://x/3.jpg"]   # photo 2 = third URL
-    assert any("skipped" in n and "https://x/1.jpg" in n for n in out.notes)
+    ramp = out.features["ramp"]
+    assert ramp.detected and ramp.confidence == 0.9 and ramp.source_images == [urls[1]]
+    assert ramp.detection_method == "yolo" and ramp.descriptions == ["Photo 2: ramp (90%)"]
+    assert out.features["handrail"].detected and out.features["stairs"].detected is None
+    assert [p.detections for p in out.photos if p.kept][1][0].label == "ramp"
 
 
-def test_at_most_max_images_are_sent_and_duplicates_once(fakes):
-    urls = [f"https://x/{i}.jpg" for i in range(7)]
-    for u in urls:
-        fakes.files[u] = JPEG
-    fakes.answer = {"photos": photos(*[True] * ia.MAX_IMAGES), "findings": []}
-    out = run([urls[0], urls[0]] + urls[1:])
-    assert len(fakes.calls[0][1]) == ia.MAX_IMAGES == out.processed_image_count
-    assert fakes.fetched == urls[:ia.MAX_IMAGES]
+def test_small_blurry_and_duplicate_photos_are_rejected_with_reasons(fakes):
+    fakes.files["https://x/small.jpg"] = photo(1, size=(120, 90))
+    fakes.files["https://x/blur.jpg"] = photo(2, flat=True)
+    fakes.files["https://x/a.jpg"] = photo(3)
+    fakes.files["https://x/a-copy.jpg"] = photo(3)
+    out = run(fakes, ["https://x/small.jpg", "https://x/blur.jpg", "https://x/a.jpg", "https://x/a-copy.jpg"])
+    reasons = {p.url.rsplit("/", 1)[-1]: p.reason for p in out.photos if not p.kept}
+    assert reasons["small.jpg"].startswith("too small") and reasons["blur.jpg"].startswith("too blurry")
+    assert reasons["a-copy.jpg"] == "a near-duplicate of another photo"
+    assert out.processed_image_count == 1 and fakes.detector.seen == 1
 
 
-def test_model_failure_is_an_error(fakes):
-    fakes.files["https://x/1.jpg"] = JPEG
-    fakes.answer = LLMError("quota")
-    with pytest.raises(ia.ImageAnalysisError, match="vision model failed"):
-        run(["https://x/1.jpg"])
+def test_photos_that_are_not_of_a_building_are_rejected_before_detection(fakes):
+    urls = serve(fakes, 2)
+    fakes.scenes.answers = {0: ("interior", 0.2, "food")}
+    fakes.detector.boxes = {0: [det("stairs")]}                # index among the photos sent to YOLO
+    out = run(fakes, urls)
+    rejected = [p for p in out.photos if not p.kept]
+    assert len(rejected) == 1 and rejected[0].url == urls[0] and rejected[0].reason == "looks like food, not the building"
+    assert fakes.detector.seen == 1 and out.features["stairs"].source_images == [urls[1]]
 
 
-@pytest.mark.parametrize("answer", [[], "nope", {"findings": []}, {"photos": "x"}])
-def test_garbage_answers_are_errors(fakes, answer):
-    fakes.files["https://x/1.jpg"] = JPEG
-    fakes.answer = answer
-    with pytest.raises(ia.ImageAnalysisError):
-        run(["https://x/1.jpg"])
+def test_at_most_max_images_are_analysed_and_duplicate_urls_once(fakes, monkeypatch):
+    monkeypatch.setattr(ia, "MAX_IMAGES", 3)
+    urls = serve(fakes, 5)
+    out = run(fakes, [urls[0], urls[0]] + urls[1:])
+    assert out.processed_image_count == 3 and fakes.fetched == urls[:3]
 
 
-def test_prompt_names_the_place_the_photo_count_and_every_feature(fakes):
-    fakes.files["https://x/1.jpg"] = JPEG
-    run(["https://x/1.jpg"], name="Aga Khan Palace")
-    prompt = fakes.calls[0][0]
-    assert "Aga Khan Palace" in prompt and "PHOTOS: 1" in prompt
-    for key in ACCESSIBILITY_FEATURE_CLASSES:
-        assert f"- {key}:" in prompt
+def test_failed_downloads_are_noted_and_the_rest_analysed(fakes):
+    urls = serve(fakes, 1, start=5)
+    out = run(fakes, ["https://x/missing.jpg"] + urls)
+    assert out.processed_image_count == 1
+    assert any("download failed" in n and "missing.jpg" in n for n in out.notes)
 
 
-# ── parsing / validating the answer ─────────────────────────────────────
-
-URLS = ["u1", "u2", "u3"]
-
-
-def parse(photo_list, findings):
-    return ia.parse_answer({"photos": photo_list, "findings": findings}, URLS)
+def test_the_photo_model_failing_is_an_error(fakes):
+    urls = serve(fakes, 1)
+    fakes.detector.error = RuntimeError("CUDA out of memory")
+    with pytest.raises(ia.ImageAnalysisError, match="photo model failed"):
+        run(fakes, urls)
 
 
-def test_a_clear_finding_is_reported_with_its_photo_and_description():
-    features, notes = parse(photos(True), [finding("ramp", 1, what="ramp beside entrance steps")])
-    ramp = features["ramp"]
-    assert (ramp.detected, ramp.confidence, ramp.source_images, ramp.detection_method) == (True, 0.9, ["u1"], "vlm")
-    assert ramp.descriptions == ["Photo 1: ramp beside entrance steps"]
-    assert all(features[k].detected is None for k in ACCESSIBILITY_FEATURE_CLASSES if k != "ramp")
-    assert set(features) == set(ACCESSIBILITY_FEATURE_CLASSES)
+def test_without_clip_photos_are_still_analysed_and_it_is_noted(fakes, monkeypatch):
+    urls = serve(fakes, 1)
+    monkeypatch.setattr(ia, "get_scene_model", lambda: None)
+    monkeypatch.setattr(ia, "_scenes_error", "OSError: offline")
+    fakes.detector.boxes = {0: [det("lift")]}
+    out = ia.analyze_images(ImageAnalysisInput(location_id="l", location_name="P", image_urls=urls),
+                            detector=fakes.detector)
+    assert out.features["lift_or_elevator_sign"].detected
+    assert any("CLIP" in n and "offline" in n for n in out.notes)
 
 
-def test_findings_from_photos_that_do_not_show_the_place_are_dropped():
-    features, notes = parse(photos(False, True), [finding("ramp", 1), finding("stairs", 2)])
-    assert features["ramp"].detected is None and features["stairs"].detected is True
-    assert any(n.startswith("Photo 1 REJECTED") for n in notes)
+# ── detections + scene -> features ──────────────────────────────────────
+
+def feats(scene, *labels):
+    return {k: v[:2] for k, v in ia.features_in_photo(scene, [det(l) for l in labels]).items()}
 
 
-def test_photos_without_a_verdict_are_rejected():
-    features, notes = parse(photos(True), [finding("ramp", 2)])
-    assert features["ramp"].detected is None
-    assert any(n.startswith("Photo 2 REJECTED (the model gave no verdict)") for n in notes)
-    assert any(n.startswith("Photo 3 REJECTED") for n in notes)
+def test_direct_classes():
+    assert feats("interior", "lift", "handrail") == {"lift_or_elevator_sign": (True, 0.8), "handrail": (True, 0.8)}
+    assert feats("exterior", "accessible_parking_sign") == {"accessible_parking_sign": (True, 0.8)}
+    assert feats("interior", "escalator", "door") == {}                  # an escalator is not a lift
 
 
-def test_only_the_first_verdict_for_a_photo_counts():
-    features, _ = parse(photos(False) + [{"photo": 1, "shows_place": True}], [finding("ramp", 1)])
-    assert features["ramp"].detected is None
+def test_a_wheelchair_symbol_means_what_its_scene_says():
+    assert feats("restroom", "wheelchair_symbol") == {"accessible_toilet_sign": (True, 0.8)}
+    assert feats("parking", "wheelchair_symbol") == {"accessible_parking_sign": (True, 0.8)}
+    assert feats("interior", "wheelchair_symbol") == {}
+    assert feats(None, "wheelchair_symbol") == {}
 
 
-def test_shows_place_must_be_literally_true():
-    features, _ = parse([{"photo": 1, "shows_place": "yes"}], [finding("ramp", 1)])
-    assert features["ramp"].detected is None
+def test_an_entrance_with_a_ramp_is_step_free():
+    assert feats("entrance", "ramp")["accessible_entrance"] == (True, 0.8)
+    assert feats(None, "door", "ramp", "stairs")["accessible_entrance"] == (True, 0.8)
+    assert "accessible_entrance" not in feats("interior", "ramp")
 
 
-@pytest.mark.parametrize("bad", [
-    finding("escalator", 1),                     # unknown feature
-    finding("ramp", 1, status="maybe"),          # unknown status
-    finding("ramp", 0), finding("ramp", 4),      # photo out of range
-    finding("ramp", True), finding("ramp", 1.5), finding("ramp", "1"),
-    finding("ramp", 1, confidence=0.29),         # below the minimum
-    finding("ramp", 1, confidence=1.5), finding("ramp", 1, confidence=-0.1),
-    finding("ramp", 1, confidence=math.nan), finding("ramp", 1, confidence=None),
-    finding("ramp", 1, confidence=True), finding("ramp", 1, confidence="high"),
-    "ramp",
-])
-def test_invalid_findings_are_dropped(bad):
-    features, _ = parse(photos(True, True, True), [bad])
-    assert all(f.detected is None for f in features.values())
-
-
-def test_numeric_strings_and_whole_floats_are_accepted():
-    features, _ = parse(photos(True, True), [finding("ramp", 2.0, confidence="0.8")])
-    assert features["ramp"].detected is True and features["ramp"].confidence == 0.8
-    assert features["ramp"].source_images == ["u2"]
-
-
-def test_minimum_confidence_is_inclusive():
-    features, _ = parse(photos(True), [finding("ramp", 1, confidence=0.3)])
-    assert features["ramp"].confidence == 0.3
-
-
-def test_absent_is_capped_because_one_photo_never_shows_everything():
-    features, _ = parse(photos(True), [finding("accessible_entrance", 1, status="absent", confidence=0.95)])
-    entrance = features["accessible_entrance"]
-    assert entrance.detected is False and entrance.confidence == ia.ABSENT_MAX_CONFIDENCE
-
-
-def test_absent_below_the_cap_keeps_its_confidence():
-    features, _ = parse(photos(True), [finding("ramp", 1, status="absent", confidence=0.4)])
-    assert features["ramp"].confidence == 0.4
+def test_an_entrance_with_only_steps_is_weak_evidence_against():
+    assert feats("exterior", "stairs")["accessible_entrance"] == (False, ia.ABSENT_CONFIDENCE)
+    assert "accessible_entrance" not in feats("exterior", "stairs", "lift")
+    assert "accessible_entrance" not in feats("stairs", "stairs")
 
 
 def test_seeing_a_feature_beats_not_seeing_it_elsewhere():
-    features, _ = parse(photos(True, True), [
-        finding("accessible_entrance", 1, status="absent", confidence=0.6),
-        finding("accessible_entrance", 2, status="present", confidence=0.6),
-    ])
-    entrance = features["accessible_entrance"]
-    assert entrance.detected is True and entrance.source_images == ["u2"]
+    per_photo = [("u1", ia.features_in_photo("exterior", [det("stairs", 0.9)])),
+                 ("u2", ia.features_in_photo("entrance", [det("ramp", 0.7)]))]
+    entrance = ia.combine(per_photo)["accessible_entrance"]
+    assert entrance.detected and entrance.source_images == ["u2"]
 
 
-def test_several_photos_give_the_best_confidence_and_strongest_photo_first():
-    features, _ = parse(photos(True, True, True), [
-        finding("stairs", 1, confidence=0.6, what="a"),
-        finding("stairs", 3, confidence=0.9, what="b"),
-        finding("stairs", 1, confidence=0.5, what="c"),
-    ])
-    stairs = features["stairs"]
-    assert stairs.confidence == 0.9 and stairs.source_images == ["u3", "u1"]
-    assert stairs.descriptions == ["Photo 3: b", "Photo 1: a", "Photo 1: c"]
-
-
-def test_missing_findings_list_means_nothing_seen():
-    features, notes = ia.parse_answer({"photos": photos(True)}, ["u1"])
-    assert all(f.detected is None for f in features.values()) and len(notes) == 1
+def test_several_photos_give_the_best_confidence_first():
+    per_photo = [("u1", ia.features_in_photo("interior", [det("lift", 0.5)])),
+                 ("u2", ia.features_in_photo("interior", [det("lift", 0.9)]))]
+    lift = ia.combine(per_photo)["lift_or_elevator_sign"]
+    assert lift.confidence == 0.9 and lift.source_images == ["u2", "u1"]
 
 
 # ── how the orchestrator turns this into evidence ──────────────────────
 
 def test_findings_become_scored_observations_with_what_was_seen():
     from app.services.assessment import image_observations
-    features, _ = parse(photos(True, True), [
-        finding("ramp", 1, what="steel ramp at gate"),
-        finding("accessible_entrance", 2, status="absent", confidence=0.9),
-    ])
+    features = ia.combine([("u1", ia.features_in_photo("entrance", [det("ramp", 0.9)])),
+                           ("u2", ia.features_in_photo("exterior", [det("stairs", 0.9)]))])
     out = ImageAnalysisOutput(location_id="loc_1", features=features, processed_image_count=2)
     obs = {o.feature: o for o in image_observations(out)}
-    assert set(obs) == {"ramp", "accessible_entrance"}
-    assert obs["ramp"].status == "detected" and obs["ramp"].evidence == "vlm: Photo 1: steel ramp at gate (u1)"
-    assert obs["accessible_entrance"].status == "not_detected" and obs["accessible_entrance"].confidence == 0.6
+    assert set(obs) == {"ramp", "stairs", "accessible_entrance"}
+    assert obs["ramp"].status == "detected" and obs["ramp"].evidence == "yolo: Photo 1: ramp (90%) (u1)"
 
 
 def test_findings_without_descriptions_keep_the_old_evidence_format():
@@ -384,3 +386,8 @@ def test_findings_without_descriptions_keep_the_old_evidence_format():
     out = ImageAnalysisOutput(location_id="l", processed_image_count=1, features={
         "ramp": FeatureFinding(detected=True, confidence=0.7, source_images=["a", "b", "c"], detection_method="yolo")})
     assert image_observations(out)[0].evidence == "yolo: a, b"
+
+
+def test_weak_boxes_do_not_count_but_doors_need_less():
+    assert ia.confident("ramp", 0.5) and not ia.confident("ramp", 0.39)
+    assert ia.confident("door", 0.42) and not ia.confident("stairs", 0.42)

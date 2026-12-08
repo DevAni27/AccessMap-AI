@@ -653,7 +653,7 @@ def test_unreadable_pages_or_website_are_noted_but_never_unavailable(monkeypatch
 def test_fetch_includes_full_text_unless_asked_not_to(monkeypatch):
     from app.agents.contracts import EvidenceSentence
     calls = []
-    monkeypatch.setattr(we, "full_text_sentences", lambda urls, tags, names, status: calls.append(names) or
+    monkeypatch.setattr(we, "full_text_sentences", lambda urls, tags, names, status, photos=None: calls.append(names) or
                         [EvidenceSentence(text="Lifts to every floor.", source="official website")])
     monkeypatch.setattr(we, "_lookup_object", lambda ref: None)
     monkeypatch.setattr(we, "_ddgs_text", lambda q, n: [])
@@ -661,3 +661,19 @@ def test_fetch_includes_full_text_unless_asked_not_to(monkeypatch):
     monkeypatch.setattr(we, "_search_commons_files", lambda *a, **k: [])
     assert [s.text for s in we.fetch_web_evidence(make_input()).sentences] == ["Lifts to every floor."]
     assert we.fetch_web_evidence(make_input(), full_text=False).sentences == [] and len(calls) == 1
+
+
+def test_the_official_websites_photos_follow_the_commons_photos(monkeypatch):
+    from app.agents.website_evidence import Photo, WebsiteEvidence
+    monkeypatch.setattr(we, "MAX_WEBSITE_PHOTOS", 2)
+    monkeypatch.setattr(we, "_website_evidence", lambda tags, names: WebsiteEvidence(
+        website="https://mall.example/", found_via="osm", status="ok",
+        photos=[Photo(f"https://mall.example/p{i}.jpg", "entrance", "https://mall.example/") for i in range(3)]))
+    monkeypatch.setattr(we, "_lookup_object", lambda ref: None)
+    monkeypatch.setattr(we, "_ddgs_text", lambda q, n: [])
+    monkeypatch.setattr(we, "_commons_files_near", lambda *a, **k: [])
+    monkeypatch.setattr(we, "_search_commons_files", lambda *a, **k: [])
+    out = we.fetch_web_evidence(make_input())
+    assert out.image_urls == ["https://mall.example/p0.jpg", "https://mall.example/p1.jpg"]
+    assert out.source_status["images"].endswith("2 from the official website")
+    assert we.fetch_web_evidence(make_input(), full_text=False).image_urls == []

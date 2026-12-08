@@ -193,19 +193,20 @@ def test_searching_and_finding_nothing_is_a_complete_result(fakes):
 
 
 def test_real_image_agent_runs_inside_the_pipeline(monkeypatch):
-    """The real image agent (downloads and Gemini faked) feeds the scorer."""
+    """The real image agent (downloads and both models faked) feeds the scorer
+    and its per-photo results reach the report."""
     from app.agents import image_analysis as ia
+    from tests.test_image_analysis import FakeDetector, det, photo
     monkeypatch.setattr(ia.wikimedia_throttle, "wait", lambda: None)
     monkeypatch.setattr(svc, "_verify_against_guidelines",
                         lambda inp: RAGVerificationOutput(location_id=inp.location_id, explanations=[]))
-    monkeypatch.setattr(ia, "_fetch", lambda url: b"\xff\xd8\xff" + b"x" * 10)
-    monkeypatch.setattr(ia, "generate_json", lambda prompt, images=None: {
-        "photos": [{"photo": 1, "shows_place": True, "description": "front gate"}],
-        "findings": [{"feature": "ramp", "photo": 1, "status": "present", "confidence": 0.9, "what": "ramp"}]})
+    monkeypatch.setattr(ia, "_fetch", lambda url: photo(1))
+    monkeypatch.setattr(ia, "_detector", FakeDetector({0: [det("ramp", 0.9)]}))
     r = svc.run_pipeline(LOC, [OSMTag(key="wheelchair", value="yes")], ["https://x/a.jpg"], [])
     assert r.complete and r.evidence.image_count == 1
     ramp = next(f for f in r.scoring.features if f.feature == "ramp")
     assert ramp.status == "detected"
+    assert r.photos[0].kept and r.photos[0].detections[0].label == "ramp"
 
 
 def test_real_image_agent_failing_keeps_the_rest_and_is_not_complete(monkeypatch):

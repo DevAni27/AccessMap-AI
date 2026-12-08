@@ -12,13 +12,13 @@ disallowed — that's why we set one in app/http_utils.py rather than using
 requests' default).
 """
 
+import re
 import uuid
 
 import requests
 
 from app.agents.contracts import LocationResolutionInput, LocationResolutionOutput
 from app.http_utils import USER_AGENT, nominatim_throttle
-from app.llm_client import generate_text
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 
@@ -100,31 +100,27 @@ def choose_candidate(results: list[dict]) -> dict:
     return results[0]
 
 
-def _classify_category_with_llm(name: str, address: str | None, osm_class: str, osm_type: str) -> str:
-    """
-    Fallback for when OSM's own tags don't map cleanly. The LLM reasons
-    about the actual name/address — this is what makes classification
-    general (works on any place) instead of limited to a fixed table.
-    """
-    prompt = f"""You are classifying a real-world place in Pune, India into exactly one category.
+# Words in a place's NAME that say what it is, for objects whose OSM tag is
+# not in CATEGORY_MAP (e.g. building=yes). Checked in this order; no LLM.
+NAME_RULES: list[tuple[str, re.Pattern]] = [
+    ("hospital", re.compile(r"\b(hospital|clinic|medical|nursing home|health ?care|diagnostic|maternity)\b", re.I)),
+    ("college", re.compile(r"\b(college|university|institute|vidyapeeth|vidyapith|academy|school of)\b", re.I)),
+    ("mall", re.compile(r"\b(mall|marketcity|shopping (centre|center)|plaza|arcade)\b", re.I)),
+    ("restaurant", re.compile(r"\b(restaurant|cafe|café|bakery|dhaba|eatery|bistro|kitchen|biryani|"
+                              r"misal|canteen|food)\b", re.I)),
+    ("tourist_attraction", re.compile(r"\b(wada|museum|palace|fort|temple|mandir|garden|park|memorial|lake|"
+                                      r"gallery|caves?|zoo|sanctuary|monument)\b", re.I)),
+]
 
-Place name: {name}
-Address: {address or "unknown"}
-OpenStreetMap tag: {osm_class}={osm_type or "none"}
 
-Respond with exactly one word from this list, and nothing else:
-hospital, mall, restaurant, college, tourist_attraction, unknown
-
-Use "unknown" only if you genuinely cannot tell from the name and address."""
-
-    try:
-        raw = generate_text(prompt).strip().lower()
-    except Exception:
-        # LLM call failed (network, rate limit, etc.) — degrade gracefully.
-        # A classification failure should never break location resolution.
-        return "unknown"
-
-    return raw if raw in VALID_CATEGORIES else "unknown"
+def classify_category_by_name(name: str) -> str:
+    """Fallback for when OSM's own tag does not map to a category: the
+    words of the name ("Sahyadri Hospital", "Vohuman Cafe"). "unknown" if
+    none matches (the place is still assessed; only grouping is affected)."""
+    for category, rx in NAME_RULES:
+        if rx.search(name or ""):
+            return category
+    return "unknown"
 
 
 def _build_osm_ref(result: dict) -> str | None:
@@ -174,12 +170,7 @@ def resolve_location(input: LocationResolutionInput) -> LocationResolutionOutput
     category = CATEGORY_MAP.get((osm_class, osm_type), "unknown")
     name = result.get("display_name", "").split(",")[0].strip() or input.query
     if category == "unknown":
-        category = _classify_category_with_llm(
-            name=name,
-            address=result.get("display_name"),
-            osm_class=osm_class,
-            osm_type=osm_type,
-        )
+        category = classify_category_by_name(name)
 
     # Our own stable id — used everywhere else in the pipeline instead of
     # OSM's id, so we're not coupled to a third party's identifiers.

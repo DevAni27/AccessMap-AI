@@ -1,146 +1,121 @@
-"""RAG Verification agent with the corpus and Gemini replaced by fakes."""
+"""RAG Verification agent (no LLM): retrieval + verbatim requirement + template."""
+
+import re
 
 import pytest
 
 from app.agents import rag_verification as rag
 from app.agents.contracts import Claim, RAGVerificationInput
-from app.llm_client import LLMError
-from tests.test_guidelines import index
+from app.features import FEATURES
+from tests.test_guidelines import FakeReranker, hybrid, index
 
 
-class Fakes:
-    def __init__(self, monkeypatch):
-        self.answer = {"explanations": []}
-        self.prompts = []
-        self.index = index()
-        monkeypatch.setattr(rag, "get_index", lambda: self.index)
-        monkeypatch.setattr(rag, "generate_json", self._generate)
-
-    def _generate(self, prompt, **kw):
-        self.prompts.append(prompt)
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return self.answer
-
-
-@pytest.fixture
-def fakes(monkeypatch):
-    return Fakes(monkeypatch)
-
-
-def verify(*claims, category="mall"):
+def verify(*claims, category="mall", retriever=None):
     return rag.verify_against_guidelines(RAGVerificationInput(
         location_id="loc_1", category=category,
-        claims=[Claim(feature=f, status=s, confidence=None) for f, s in claims]))
+        claims=[Claim(feature=f, status=s, confidence=None) for f, s in claims]), retriever=retriever or hybrid())
 
 
-def expl(feature, text, *cites):
-    return {"feature": feature, "explanation": text, "cites": list(cites)}
+def test_an_explanation_quotes_the_guideline_verbatim_and_cites_it():
+    (e,) = verify(("ramp", "detected")).explanations
+    quote = re.search(r"“(.+)”", e.explanation).group(1)
+    clause = next(c for c in index().clauses if c.id == e.citations[0].clause)
+    assert quote in " ".join(clause.text.split())
+    assert e.explanation.startswith("Our evidence indicates this place has a ramp.")
+    assert f"(clause {clause.id})" in e.explanation and "checked on site" in e.explanation
 
 
-def test_grounded_explanation_is_kept_with_its_citation(fakes):
-    fakes.answer = {"explanations": [expl("ramp", "A ramp was found; the guideline asks for a gradient of 1:12 - check on site.", "3.10.1")]}
-    out = verify(("ramp", "detected"))
-    (e,) = out.explanations
-    assert e.feature == "ramp" and e.citations[0].clause == "3.10.1"
-    assert "p.104" in e.citations[0].source and "Harmonised Guidelines" in e.citations[0].source
-    assert e.citations[0].text_excerpt.startswith("Ramps shall have")
+def test_every_number_in_an_explanation_is_the_guidelines_own():
+    out = verify(*[(f, s) for f in FEATURES for s in ("detected",)])
+    for e in out.explanations:
+        cited = " ".join(c.text_excerpt for c in e.citations) + " " + " ".join(
+            cl.text for cl in index().clauses if cl.id in {c.clause for c in e.citations})
+        for n in re.findall(r"\d+(?:[.:]\d+)*", e.explanation.split("says:")[1]):
+            assert n in cited, (e.feature, n)
 
 
-def test_prompt_shows_each_feature_its_own_clauses_and_status(fakes):
-    verify(("ramp", "detected"), ("handrail", "not_verified"), ("accessible_toilet_sign", "not_detected"))
-    p = fakes.prompts[0]
-    assert "FEATURE ramp (Ramp) - PRESENT" in p and "FEATURE handrail (Handrails) - NOT VERIFIED" in p
-    assert "FEATURE accessible_toilet_sign (Accessible restroom) - ABSENT" in p
-    assert "[3.10.1]" in p and "[3.11.1]" in p and "[4.9.1]" in p and "mall" in p
-
-
-def test_citations_must_come_from_that_features_own_clauses(fakes):
-    fakes.answer = {"explanations": [
-        expl("ramp", "Toilets need grab bars.", "4.9.1"),                 # shown, but for another feature
-        expl("handrail", "Handrails are needed on stairs.", "3.11.1", "99.9"),  # one invented id: removed
-    ]}
-    out = verify(("ramp", "detected"), ("handrail", "detected"), ("accessible_toilet_sign", "detected"))
-    assert [e.feature for e in out.explanations] == ["handrail"]
-    assert [c.clause for c in out.explanations[0].citations] == ["3.11.1"]
-
-
-def test_invented_numbers_drop_the_explanation(fakes):
-    fakes.answer = {"explanations": [
-        expl("ramp", "Ramps need a gradient of 1:20.", "3.10.1"),
-        expl("handrail", "Handrails go at 760-900 mm, see 3.11.1.", "3.11.1"),
-    ]}
-    out = verify(("ramp", "detected"), ("handrail", "detected"))
-    assert [e.feature for e in out.explanations] == ["handrail"]
-
-
-def test_a_number_is_grounded_by_any_cited_clause_and_ratio_parts(fakes):
-    fakes.answer = {"explanations": [expl("ramp", "Gradient 1 in 12, landings of 1500 mm.", "3.10.1", "3.10.2")]}
-    assert len(verify(("ramp", "detected")).explanations) == 1
-
-
-def test_numbers_only_in_uncited_clauses_do_not_count(fakes):
-    fakes.answer = {"explanations": [expl("ramp", "Landings of 1500 mm.", "3.10.1")]}
-    assert verify(("ramp", "detected")).explanations == []
-
-
-@pytest.mark.parametrize("item", [
-    expl("ramp", "", "3.10.1"), expl("ramp", "text"), {"feature": "ramp", "explanation": "x", "cites": "3.10.1"},
-    expl("warp_drive", "x", "3.10.1"), expl("stairs", "not asked about", "3.10.1"), "ramp",
+@pytest.mark.parametrize("feature, status, start", [
+    ("ramp", "not_detected", "Our evidence indicates this place lacks a ramp."),
+    ("ramp", "not_verified", "We found no reliable evidence about a ramp here."),
+    ("stairs", "detected", "Our evidence reports steps or stairs on the way in at this place, a barrier"),
+    ("stairs", "not_detected", "Our evidence reports no steps or stairs on the way in here."),
+    ("accessible_toilet_sign", "detected", "Our evidence indicates this place has an accessible restroom."),
 ])
-def test_unusable_items_are_dropped(fakes, item):
-    fakes.answer = {"explanations": [item]}
-    assert verify(("ramp", "detected")).explanations == []
+def test_templates_follow_status_and_polarity(feature, status, start):
+    assert rag.evidence_sentence(feature, status).startswith(start)
 
 
-def test_one_explanation_per_feature_in_claim_order(fakes):
-    fakes.answer = {"explanations": [
-        expl("handrail", "Handrails matter.", "3.11.1"),
-        expl("ramp", "first", "3.10.1"), expl("ramp", "second", "3.10.1"),
-    ]}
-    out = verify(("ramp", "detected"), ("handrail", "detected"))
-    assert [(e.feature, e.explanation) for e in out.explanations] == [("ramp", "first"), ("handrail", "Handrails matter.")]
+def test_barriers_ask_for_an_alternative_and_absence_explains_why_it_matters():
+    assert "step-free alternative" in rag.check_sentence("stairs", "detected")
+    assert "absence matters" in rag.check_sentence("ramp", "not_detected")
+    assert "never" not in rag.check_sentence("ramp", "detected")
 
 
-def test_long_explanations_are_clipped(fakes):
-    fakes.answer = {"explanations": [expl("ramp", "word " * 200, "3.10.1")]}
-    assert len(verify(("ramp", "detected")).explanations[0].explanation) <= rag.MAX_EXPLANATION_CHARS
+def test_no_explanation_ever_claims_compliance():
+    for f in FEATURES:
+        for s in ("detected", "not_detected", "not_verified"):
+            text = rag.evidence_sentence(f, s) + " " + rag.check_sentence(f, s)
+            assert not re.search(r"\b(complies|compliant|meets the|conforms)\b", text, re.I)
 
 
-@pytest.mark.parametrize("answer", [[], "x", {"explanations": "x"}, {}])
-def test_garbage_answers_are_errors(fakes, answer):
-    fakes.answer = answer
-    with pytest.raises(rag.RAGError):
-        verify(("ramp", "detected"))
+def test_one_explanation_per_feature_in_claim_order_and_unknown_ignored():
+    out = verify(("handrail", "detected"), ("warp_drive", "detected"), ("ramp", "detected"), ("ramp", "not_detected"))
+    assert [e.feature for e in out.explanations] == ["handrail", "ramp"]
+    assert out.explanations[1].explanation.startswith("Our evidence indicates this place has a ramp.")
 
 
-def test_model_failure_is_an_error(fakes):
-    fakes.answer = LLMError("quota")
-    with pytest.raises(rag.RAGError, match="explanation model failed"):
-        verify(("ramp", "detected"))
+def test_the_reranker_picks_the_quoted_sentence():
+    rr = FakeReranker("landing")
+    (e,) = verify(("ramp", "detected"), retriever=hybrid(rr)).explanations
+    assert "landing of 1500 mm" in e.explanation
 
 
 def test_missing_corpus_is_an_error(monkeypatch):
     def missing():
         raise rag.CorpusMissing("not built")
     monkeypatch.setattr(rag, "get_index", missing)
+    monkeypatch.setattr(rag, "_retriever", None)
     with pytest.raises(rag.RAGError, match="not built"):
-        verify(("ramp", "detected"))
+        rag.verify_against_guidelines(RAGVerificationInput(location_id="l", category="mall",
+                                                           claims=[Claim(feature="ramp", status="detected")]))
 
 
-def test_unknown_and_duplicate_claims_are_ignored_and_nothing_to_ask_means_no_call(fakes):
-    assert verify(("warp_drive", "detected")).explanations == [] and fakes.prompts == []
-    verify(("ramp", "detected"), ("ramp", "not_detected"))
-    assert fakes.prompts[0].count("FEATURE ramp") == 1 and "PRESENT" in fakes.prompts[0]
+def test_without_models_retrieval_falls_back_to_bm25(monkeypatch):
+    import app.ml.embeddings as emb
+    monkeypatch.setattr(rag, "get_index", index)
+    monkeypatch.setattr(emb, "get_embedder", lambda: (_ for _ in ()).throw(OSError("offline")))
+    monkeypatch.setattr(emb, "get_reranker", lambda: (_ for _ in ()).throw(OSError("offline")))
+    r = rag.build_retriever()
+    assert r.method == "BM25" and r.for_feature("ramp")
 
 
-def test_orchestrator_keeps_these_explanations(fakes, monkeypatch):
+def test_without_the_pgvector_table_vectors_are_kept_in_memory(monkeypatch):
+    import app.agents.guideline_store as gs
+    import app.ml.embeddings as emb
+    from tests.test_guidelines import FakeEmbedder
+    monkeypatch.setattr(rag, "get_index", index)
+    monkeypatch.setattr(emb, "get_embedder", FakeEmbedder)
+    monkeypatch.setattr(emb, "get_reranker", lambda: FakeReranker("x"))
+    monkeypatch.setattr(gs, "PgVectorStore", lambda engine: (_ for _ in ()).throw(LookupError("empty")))
+    r = rag.build_retriever()
+    assert r.method == "BM25 + MiniLM embeddings (in-memory vectors) + cross-encoder re-ranking"
+
+
+def test_the_real_corpus_gives_a_grounded_explanation_for_every_feature():
+    from app.agents.guidelines import HybridRetriever, get_index
+    out = verify(*[(f, "not_verified") for f in FEATURES], retriever=HybridRetriever(get_index()))
+    assert {e.feature for e in out.explanations} == set(FEATURES)
+    for e in out.explanations:
+        assert e.citations and "Harmonised Guidelines" in e.citations[0].source
+
+
+def test_orchestrator_keeps_these_explanations(monkeypatch):
     from app.agents.contracts import LocationResolutionOutput, OSMTag, TextAnalysisOutput
     from app.services import assessment as svc
     monkeypatch.setattr(svc, "analyze_text", lambda inp: TextAnalysisOutput(
         location_id=inp.location_id, observations=svc.observations_from_osm(inp.osm_tags)))
-    fakes.answer = {"explanations": [expl("accessible_entrance", "x", "99.9"), expl("ramp", "Ramp rules.", "3.10.1")]}
+    monkeypatch.setattr(rag, "_retriever", hybrid())
     loc = LocationResolutionOutput(location_id="loc_1", name="M", category="mall", latitude=18.5, longitude=73.8,
                                    address="Pune", osm_ref="W1")
     r = svc.run_pipeline(loc, [OSMTag(key="ramp", value="yes")], [], [])
-    assert r.complete and [e.feature for e in r.explanations] == ["ramp"]
+    assert r.complete and "ramp" in [e.feature for e in r.explanations]

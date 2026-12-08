@@ -5,6 +5,7 @@ SQLAlchemy models — the actual database tables.
 from datetime import datetime
 
 from geoalchemy2 import Geography
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean, Column, Computed, DateTime, Float, ForeignKey, Integer, JSON, String,
 )
@@ -87,3 +88,21 @@ class Assessment(Base):
     complete = Column(Boolean, nullable=False, default=True)
     report = Column(JSON, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class GuidelineClause(Base):
+    """
+    The RAG corpus: one row per clause of the Harmonised Guidelines 2021,
+    with its MiniLM embedding (384 numbers, pgvector). Static reference
+    data, rebuilt by scripts/build_guideline_index.py; the RAG agent finds
+    the clauses nearest to a question with pgvector's cosine distance (<=>).
+    """
+    __tablename__ = "guideline_clauses"
+
+    id = Column(String, primary_key=True)        # clause id, e.g. "3.10.6" or "4.9.2#2"
+    section = Column(String, nullable=False)
+    title = Column(String, nullable=False)
+    page = Column(Integer, nullable=True)
+    text = Column(String, nullable=False)
+    embedding = Column(Vector(384), nullable=False)
+    model = Column(String, nullable=False)       # which embedding model made the vector

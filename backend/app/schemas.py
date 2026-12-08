@@ -18,6 +18,7 @@ from app.agents.contracts import (
     LocationResolutionOutput,
     Observation,
     OSMTag,
+    PhotoAnalysis,
     ScoringOutput,
 )
 
@@ -75,6 +76,9 @@ class AssessmentReport(BaseModel):
     # Which version of the pipeline made it: a stored assessment from an
     # older pipeline (e.g. Gemini text analysis) is never served from cache.
     pipeline_version: str = ""
+    # Every photo looked at: kept or rejected (with the reason), its scene
+    # and the photo model's boxes (drawn by the frontend).
+    photos: list[PhotoAnalysis] = []
 
 
 class AssessmentResponse(AssessmentReport):
@@ -118,3 +122,16 @@ class AlternativesResponse(BaseModel):
     radius_km: float
     alternatives: list[Alternative]
     note: str | None = None                 # e.g. why the list is empty
+
+
+class DiscoveryResponse(BaseModel):
+    """What the Place Discovery agent did around a place, and the resulting
+    recommendations (which now include the places it found and assessed)."""
+    radius_km: float
+    found: int                              # same-category places OpenStreetMap has within the radius
+    source: str = ""                        # where they came from: "overpass" | "nominatim"
+    stored_new: int                         # of those, newly stored
+    assessed: list[str] = []                # names of places assessed just now
+    assessed_places: list[PlaceSummary] = []  # their scores (better or not)
+    failed: list[str] = []                  # "name: why" for assessments that failed
+    alternatives: AlternativesResponse

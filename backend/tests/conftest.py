@@ -36,6 +36,11 @@ def _schema_is_current():
             "The evidence table lacks sentences. Run `python scripts/create_tables.py` first.",
             returncode=2,
         )
+    if not inspect(engine).has_table("guideline_clauses"):
+        pytest.exit(
+            "The guideline_clauses table is missing. Run `python scripts/create_tables.py` first.",
+            returncode=2,
+        )
     if not inspect(engine).has_table("assessments"):
         pytest.exit(
             "The assessments table is missing. Run `python scripts/create_tables.py` first.",
@@ -49,6 +54,37 @@ def _keyword_text_reader(monkeypatch):
     agent gets the fast keyword reader unless a test passes its own reader."""
     from app.agents import text_analysis
     monkeypatch.setattr(text_analysis, "_reader", text_analysis.KeywordReader())
+
+
+class _NoDetections:
+    def detect(self, images):
+        return [[] for _ in images]
+
+
+class _EveryPhotoIsABuilding:
+    def classify(self, images):
+        return [("exterior", 0.9, "a portrait") for _ in images]
+
+
+@pytest.fixture(autouse=True)
+def _no_real_photo_models(monkeypatch):
+    """Tests never load YOLO or CLIP: a detector that finds nothing and a
+    scene model that keeps every photo, unless a test passes its own."""
+    from app.agents import image_analysis
+    monkeypatch.setattr(image_analysis, "_detector", _NoDetections())
+    monkeypatch.setattr(image_analysis, "_scenes", _EveryPhotoIsABuilding())
+
+
+@pytest.fixture(autouse=True)
+def _bm25_guideline_retriever(monkeypatch):
+    """Tests never download MiniLM or the cross-encoder: the RAG agent gets
+    the BM25-only retriever unless a test passes its own."""
+    from app.agents import rag_verification
+    from app.agents.guidelines import HybridRetriever, get_index
+    try:
+        monkeypatch.setattr(rag_verification, "_retriever", HybridRetriever(get_index()))
+    except Exception:
+        pass                                          # no corpus: tests that need it say so
 
 
 @pytest.fixture

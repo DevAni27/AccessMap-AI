@@ -61,24 +61,29 @@ def test_resolve_location_returns_osm_ref_and_mapped_category(monkeypatch):
     assert (out.latitude, out.longitude) == (18.5620429, 73.916663)
 
 
-def test_resolve_location_falls_back_to_llm_for_unmapped_tags(monkeypatch):
+def test_resolve_location_falls_back_to_the_name_for_unmapped_tags(monkeypatch):
     monkeypatch.setattr(lr.requests, "get", lambda *a, **k: FakeResponse(
-        [nominatim_result(category="building", type="yes")]))
-    monkeypatch.setattr(lr, "generate_text", lambda prompt: " Hospital \n")
-    out = lr.resolve_location(LocationResolutionInput(query="Some Clinic Pune"))
+        [nominatim_result(category="building", type="yes", display_name="Sahyadri Hospital, Deccan, Pune")]))
+    out = lr.resolve_location(LocationResolutionInput(query="Sahyadri Hospital Pune"))
     assert out.category == "hospital"
 
 
-def test_resolve_location_survives_llm_failure(monkeypatch):
+def test_an_unrecognisable_name_is_unknown_not_a_guess(monkeypatch):
     monkeypatch.setattr(lr.requests, "get", lambda *a, **k: FakeResponse(
-        [nominatim_result(category="building", type="yes")]))
-
-    def boom(prompt):
-        raise RuntimeError("rate limited")
-
-    monkeypatch.setattr(lr, "generate_text", boom)
+        [nominatim_result(category="building", type="yes", display_name="Mystery Place, Pune")]))
     out = lr.resolve_location(LocationResolutionInput(query="Mystery Place Pune"))
-    assert out.category == "unknown"       # degrade, never crash
+    assert out.category == "unknown"
+
+
+@pytest.mark.parametrize("name, category", [
+    ("Vohuman Cafe", "restaurant"), ("Cafe Good Luck", "restaurant"), ("German Bakery", "restaurant"),
+    ("Deenanath Mangeshkar Hospital", "hospital"), ("Fergusson College", "college"),
+    ("Symbiosis Institute of Management Studies", "college"), ("Phoenix Marketcity", "mall"),
+    ("Shaniwar Wada", "tourist_attraction"), ("Aga Khan Palace", "tourist_attraction"),
+    ("Kumar Pacific Mall", "mall"), ("Sunrise Towers", "unknown"),
+])
+def test_names_say_what_a_place_is(name, category):
+    assert lr.classify_category_by_name(name) == category
 
 
 def test_resolve_location_no_match_raises_value_error(monkeypatch):

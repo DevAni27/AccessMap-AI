@@ -142,11 +142,29 @@ class FeatureFinding(BaseModel):
     descriptions: list[str] = []            # what was seen, e.g. "Photo 2: ramp beside the entrance steps"
 
 
+class Detection(BaseModel):
+    """One object the photo model found in a photo."""
+    label: str                      # a detector class, e.g. "ramp", "wheelchair_symbol"
+    confidence: float
+    box: list[float]                # x1, y1, x2, y2 as fractions of the photo's width / height
+
+
+class PhotoAnalysis(BaseModel):
+    """What happened to one photo: kept or rejected (and why), its scene, what was found."""
+    url: str
+    kept: bool
+    reason: str = ""                # why it was rejected ("blurry", "a portrait, not the building", ...)
+    scene: Optional[str] = None     # "entrance" | "exterior" | "interior" | "stairs" | "restroom" | "parking" | "lift"
+    relevance: Optional[float] = None   # CLIP: how likely the photo shows a building / its facilities
+    detections: list[Detection] = []
+
+
 class ImageAnalysisOutput(BaseModel):
     location_id: str
     features: dict[str, FeatureFinding]   # keys are ACCESSIBILITY_FEATURE_CLASSES
     processed_image_count: int            # photos actually looked at by the model
     notes: list[str] = []                 # per-photo verdicts / skipped downloads (informational)
+    photos: list[PhotoAnalysis] = []      # per photo, for the report (boxes are drawn in the frontend)
 
 
 # ── RAG Verification Agent (Teammate, builds this) ─────────────────────────

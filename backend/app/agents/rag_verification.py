@@ -1,29 +1,32 @@
 """
-RAG Verification Agent.
+RAG Verification Agent: guideline-grounded explanations, no LLM.
 
 For every feature the scorer judged (detected / not detected / not
-verified), retrieves the governing clauses of the Harmonised Guidelines 2021
-(app/agents/guidelines.py) and asks Gemini ONCE for a short explanation per
-feature that is grounded in those clauses.
+verified) it RETRIEVES the governing clauses of the Harmonised Guidelines
+2021 and GENERATES a short explanation from them:
 
-Grounding is enforced, not requested:
-  * The model may only cite clause ids it was shown FOR THAT FEATURE;
-    other ids are removed, and an explanation left with no valid citation
-    is dropped.
-  * Every number in an explanation (1:12, 1200 mm, 900, ...) must appear in
-    the text of a clause it cites; otherwise the explanation is dropped.
-    This blocks the classic RAG failure of inventing a plausible dimension.
-  * The model is told our evidence cannot measure anything, so it must
-    never claim compliance ("the ramp meets the 1:12 gradient"); it says
-    what the guideline requires and what our evidence does / does not show.
+  Retrieval (app/agents/guidelines.py, HybridRetriever)
+    section routing -> BM25 + MiniLM embeddings in pgvector -> reciprocal
+    rank fusion -> cross-encoder re-ranking -> the top clauses.
+  Extraction
+    the clause sentence that best states a requirement for the feature
+    (cross-encoder relevance + "shall / minimum / mm / 1:12" cues), quoted
+    VERBATIM, so every number shown is the guideline's own.
+  Generation by template
+    one sentence for what our evidence says (present / absent / not
+    verified; barriers such as stairs phrased the other way round) + the
+    quoted requirement + what to check on site. Our evidence (map tags,
+    web text, photos) can never measure a dimension, so an explanation
+    never claims compliance.
 
-Failures (corpus missing, Gemini down, unusable answer) raise RAGError; the
-orchestrator turns that into a warning and does not cache the assessment.
+Why no LLM: an LLM can invent a plausible clause or dimension; here an
+explanation cannot contain anything the guideline does not say, and it
+costs no API call. Grounding is by construction, not by checking.
 
-No database access in this file (see contracts.py).
+Failures: no corpus -> RAGError (the orchestrator records a warning and
+does not cache). If the embedding / re-ranking models or the pgvector
+table are unavailable, retrieval falls back to BM25 (still grounded).
 """
-
-import re
 
 from app.agents.contracts import (
     GroundedExplanation,
@@ -31,24 +34,17 @@ from app.agents.contracts import (
     RAGVerificationInput,
     RAGVerificationOutput,
 )
-from app.agents.guidelines import SOURCE_NAME, Clause, CorpusMissing, get_index
+from app.agents.guidelines import (SOURCE_NAME, Clause, CorpusMissing, HybridRetriever, MemoryVectorStore,
+                                   clause_text, get_index, requirement_sentences)
 from app.features import DETECTED, FEATURES, NOT_DETECTED
-from app.llm_client import LLMError, generate_json
 
-CLAUSES_PER_FEATURE = 3
-MAX_CLAUSE_CHARS = 700          # clause text shown to the model
+CLAUSES_PER_FEATURE = 2
 EXCERPT_CHARS = 300             # clause text stored with the citation
-MAX_EXPLANATION_CHARS = 450
+MAX_QUOTE_CHARS = 260
 
 
 class RAGError(RuntimeError):
     pass
-
-
-_STATUS_WORDS = {
-    DETECTED: "PRESENT according to our evidence",
-    NOT_DETECTED: "ABSENT according to our evidence",
-}
 
 
 def _clip(text: str, n: int) -> str:
@@ -56,39 +52,111 @@ def _clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[: n - 1].rsplit(" ", 1)[0] + "…"
 
 
-def build_prompt(category: str, items: list[tuple[str, str, list[Clause]]]) -> str:
-    blocks = []
-    for feature, status, clauses in items:
-        label = FEATURES[feature].label
-        status_text = _STATUS_WORDS.get(status, "NOT VERIFIED (no reliable evidence either way)")
-        clause_text = "\n".join(f'  [{c.id}] {c.title}: {_clip(c.text, MAX_CLAUSE_CHARS)}' for c in clauses)
-        blocks.append(f"FEATURE {feature} ({label}) - {status_text}\n{clause_text}")
-    joined = "\n\n".join(blocks)
-    return f"""You explain an accessibility assessment of a {category} in Pune, India, using ONLY the guideline clauses given below (Harmonised Guidelines & Standards for Universal Accessibility in India 2021).
-
-For EACH feature write 1-2 plain sentences (at most 60 words) that:
-- state what the guideline requires for this feature, using only facts from that feature's clauses;
-- relate it to our evidence: PRESENT -> say the feature was found and which requirement should still be checked on site; ABSENT -> say why its absence matters per the guideline; NOT VERIFIED -> say no evidence was found and what to check on site.
-Rules:
-- Never claim the place complies or fails a dimension: our evidence (map tags, web text, photos) cannot measure anything.
-- Every number you write must be copied exactly from a clause you cite. Do not mention confidence values.
-- "cites": the ids (in square brackets) of the clauses you used, chosen ONLY from that feature's own list.
-
-{joined}
-
-Return JSON only: {{"explanations": [{{"feature": "<key>", "explanation": "<text>", "cites": ["<clause id>"]}}]}}"""
+# ── the retriever (built once) ────────────────────────────────────────────
+_retriever = None
 
 
-_NUMBER = re.compile(r"\d+(?:[.:/]\d+)*")
+def build_retriever() -> HybridRetriever:
+    """The best retriever this machine can run: pgvector if the table is
+    built, else vectors in memory, else BM25 alone; re-ranking if the
+    cross-encoder loads."""
+    index = get_index()
+    embedder = store = reranker = None
+    try:
+        from app.ml.embeddings import get_embedder
+        embedder = get_embedder()
+    except Exception:
+        embedder = None
+    if embedder is not None:
+        try:
+            from app.agents.guideline_store import PgVectorStore
+            from app.database import engine
+            store = PgVectorStore(engine)
+        except Exception:
+            vectors = embedder.encode([clause_text(c) for c in index.clauses])
+            store = MemoryVectorStore([c.id for c in index.clauses], vectors)
+    try:
+        from app.ml.embeddings import get_reranker
+        reranker = get_reranker()
+    except Exception:
+        reranker = None
+    return HybridRetriever(index, embedder=embedder, store=store, reranker=reranker)
 
 
-def _numbers_are_grounded(explanation: str, clauses: list[Clause]) -> bool:
-    source = " ".join(c.text + " " + c.title for c in clauses)
-    source_numbers = {c.id for c in clauses}
-    for n in _NUMBER.findall(source):
-        source_numbers.add(n)
-        source_numbers.update(re.split(r"[.:/]", n))   # "1:12" also grounds "1 in 12"
-    return all(n in source_numbers for n in _NUMBER.findall(explanation))
+def get_retriever() -> HybridRetriever:
+    global _retriever
+    if _retriever is None:
+        _retriever = build_retriever()
+    return _retriever
+
+
+# ── templates ─────────────────────────────────────────────────────────────
+NOUNS = {
+    "accessible_entrance": "a step-free entrance",
+    "stairs": "steps or stairs on the way in",
+    "ramp": "a ramp",
+    "lift_or_elevator_sign": "a lift",
+    "handrail": "handrails",
+    "accessible_toilet_sign": "an accessible restroom",
+    "accessible_parking_sign": "accessible parking or a drop-off point",
+    "pathway_obstruction": "obstructions on the path",
+    "accessible_internal_movement": "room for wheelchair users to move around inside",
+    "accessible_seating": "accessible seating or service counters",
+}
+assert set(NOUNS) == set(FEATURES)
+
+
+def evidence_sentence(feature: str, status: str) -> str:
+    noun = NOUNS[feature]
+    if FEATURES[feature].polarity == "barrier":
+        return {
+            DETECTED: f"Our evidence reports {noun} at this place, a barrier for wheelchair users.",
+            NOT_DETECTED: f"Our evidence reports no {noun} here.",
+        }.get(status, f"We found no reliable evidence about {noun} here.")
+    return {
+        DETECTED: f"Our evidence indicates this place has {noun}.",
+        NOT_DETECTED: f"Our evidence indicates this place lacks {noun}.",
+    }.get(status, f"We found no reliable evidence about {noun} here.")
+
+
+def check_sentence(feature: str, status: str) -> str:
+    f = FEATURES[feature]
+    if feature == "stairs" and status == DETECTED:
+        return "A step-free alternative (ramp or lift) and the requirement above should be checked on site."
+    if f.polarity == "barrier" and status == DETECTED:
+        return "The route should be checked on site and kept clear."
+    if status == DETECTED:
+        return "Our sources cannot measure it, so whether it meets this should be checked on site."
+    if status == NOT_DETECTED:
+        return "Its absence matters because the guideline expects it."
+    return "This should be checked on site."
+
+
+# What the QUOTED sentence should answer (more specific than the retrieval query).
+REQUIREMENT_QUERIES = {
+    "accessible_entrance": "accessible entrance must be step free level or ramped with clear door width",
+    "stairs": "steps or staircase must have handrails and an alternative ramp or lift for wheelchair users",
+    "ramp": "ramp gradient should not be steeper than 1:12 with minimum clear width",
+    "lift_or_elevator_sign": "lift car minimum internal size and clear door width for a wheelchair user",
+    "handrail": "handrails on both sides at the required height",
+    "accessible_toilet_sign": "accessible toilet for wheelchair users minimum size turning space grab bars",
+    "accessible_parking_sign": "accessible car parking bay reserved near the entrance minimum width",
+    "pathway_obstruction": "access route clear width free of obstructions",
+    "accessible_internal_movement": "corridor minimum clear width for wheelchair users",
+    "accessible_seating": "seating space for wheelchair users clear floor space at counters",
+}
+assert set(REQUIREMENT_QUERIES) == set(FEATURES)
+
+
+def explain(feature: str, status: str, clauses: list[Clause], reranker=None) -> GroundedExplanation | None:
+    picked = requirement_sentences(REQUIREMENT_QUERIES[feature], clauses, reranker, n=1)
+    if not picked:
+        return None
+    quote, clause = picked[0]
+    text = (f"{evidence_sentence(feature, status)} The guideline (clause {clause.id}) says: "
+            f"“{_clip(quote, MAX_QUOTE_CHARS)}” {check_sentence(feature, status)}")
+    cited = [clause] + [c for c in clauses if c.id != clause.id]
+    return GroundedExplanation(feature=feature, explanation=text, citations=[_citation(c) for c in cited])
 
 
 def _citation(c: Clause) -> GuidelineCitation:
@@ -100,63 +168,24 @@ def _citation(c: Clause) -> GuidelineCitation:
     )
 
 
-def parse_answer(answer, shown: dict[str, list[Clause]]) -> tuple[list[GroundedExplanation], list[str]]:
-    """Validated explanations + reasons for anything dropped."""
-    if not isinstance(answer, dict) or not isinstance(answer.get("explanations"), list):
-        raise RAGError("the model's answer has no 'explanations' list")
-    kept: list[GroundedExplanation] = []
-    dropped: list[str] = []
-    done: set[str] = set()
-    for item in answer["explanations"]:
-        if not isinstance(item, dict):
-            continue
-        feature = item.get("feature")
-        if feature not in shown or feature in done:
-            continue
-        text = " ".join(str(item.get("explanation") or "").split())
-        cites = item.get("cites") if isinstance(item.get("cites"), list) else []
-        by_id = {c.id: c for c in shown[feature]}
-        used = [by_id[i] for i in dict.fromkeys(str(x) for x in cites) if i in by_id]
-        if not text:
-            dropped.append(f"{feature}: empty explanation")
-            continue
-        if not used:
-            dropped.append(f"{feature}: no valid citation")
-            continue
-        if not _numbers_are_grounded(text, used):
-            dropped.append(f"{feature}: a number is not in the cited clauses")
-            continue
-        done.add(feature)
-        kept.append(GroundedExplanation(
-            feature=feature,
-            explanation=_clip(text, MAX_EXPLANATION_CHARS),
-            citations=[_citation(c) for c in used],
-        ))
-    return kept, dropped
-
-
-def verify_against_guidelines(input: RAGVerificationInput) -> RAGVerificationOutput:
+# ── the agent ─────────────────────────────────────────────────────────────
+def verify_against_guidelines(input: RAGVerificationInput, retriever: HybridRetriever | None = None) -> RAGVerificationOutput:
     try:
-        index = get_index()
+        retriever = retriever or get_retriever()
     except CorpusMissing as e:
         raise RAGError(str(e)) from e
 
-    items: list[tuple[str, str, list[Clause]]] = []
+    explanations: list[GroundedExplanation] = []
+    done: set[str] = set()
     for claim in input.claims:
-        if claim.feature not in FEATURES or any(claim.feature == f for f, _, _ in items):
+        if claim.feature not in FEATURES or claim.feature in done:
             continue
-        clauses = index.for_feature(claim.feature, input.category, CLAUSES_PER_FEATURE)
-        if clauses:
-            items.append((claim.feature, claim.status, clauses))
-    if not items:
-        return RAGVerificationOutput(location_id=input.location_id, explanations=[])
-
-    try:
-        answer = generate_json(build_prompt(input.category, items))
-    except LLMError as e:
-        raise RAGError(f"explanation model failed: {e}") from e
-
-    explanations, _dropped = parse_answer(answer, {f: c for f, _, c in items})
-    order = {f: i for i, (f, _, _) in enumerate(items)}
-    explanations.sort(key=lambda e: order[e.feature])
+        done.add(claim.feature)
+        clauses = retriever.for_feature(claim.feature, input.category, CLAUSES_PER_FEATURE)
+        if not clauses:
+            continue
+        status = claim.status if claim.status in (DETECTED, NOT_DETECTED) else "not_verified"
+        explanation = explain(claim.feature, status, clauses, retriever.reranker)
+        if explanation is not None:
+            explanations.append(explanation)
     return RAGVerificationOutput(location_id=input.location_id, explanations=explanations)

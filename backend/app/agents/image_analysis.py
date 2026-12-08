@@ -1,86 +1,83 @@
 """
-Image Analysis Agent.
+Image Analysis Agent: our own vision models, no LLM.
 
-Looks at photos of a place (Wikimedia Commons, collected by the Web Evidence
-agent) and reports which accessibility features are VISIBLE in them.
+Looks at photos of a place (provable Wikimedia Commons photos and the
+official website's photos, collected by the Web Evidence agent) and
+reports which accessibility features are VISIBLE in them.
 
-Design decisions:
-  * Zero-shot vision model (Gemini), not a trained detector. The original
-    plan had a fine-tuned YOLOv8 for 5 classes; there is no labelled data of
-    Indian buildings to train it on, and a detector trained on someone
-    else's photos would report confident nonsense here. detection_method
-    is therefore always "vlm".
-  * ONE Gemini call per place with all photos together (free-tier quota).
-  * Photos are downloaded as 960 px Commons thumbnails (originals can be
-    10+ MB); if a thumbnail is unavailable the original is used, size-capped.
-  * Commons search is loose, so the model first says for every photo whether
-    it really shows THIS place. Findings from rejected photos are dropped.
-  * Every finding must name the photo it comes from; findings about photos
-    that do not exist, unknown features, unknown statuses or confidence
-    below MIN_CONFIDENCE are dropped.
-  * "absent" is accepted only when the model says the relevant spot is fully
-    visible, and its confidence is capped at ABSENT_MAX_CONFIDENCE: a photo
-    shows one angle, never the whole building. Nothing seen -> detected=None
-    ("not verified"), never "absent".
-  * Failures: no URLs -> empty result. Some downloads fail -> carry on with
-    the rest (noted). Every download fails, or Gemini fails / answers
-    garbage -> ImageAnalysisError, so the orchestrator records a warning and
-    does not cache the assessment (a retry tries again).
+Per photo, cheapest checks first:
+  1. Download (960 px Commons thumbnails; originals only as a fallback).
+  2. OpenCV / pixel checks: too small or too blurry -> rejected; near-
+     duplicates (perceptual hash) -> analysed once.
+  3. CLIP (zero-shot): which SCENE is it (entrance, exterior, interior,
+     stairs, restroom, parking, lift) or is it something we cannot use
+     (a portrait, food, a logo, a document, a map, an exhibit)? Rejected
+     photos are listed in the report with the reason.
+  4. YOLOv8 fine-tuned on public accessibility datasets (Step 3,
+     scripts/train_yolo.py): ramps, stairs, handrails, lifts, escalators,
+     doors, wheelchair symbols, disabled-parking signs, with boxes.
+  5. Detections + scene -> features:
+       ramp / stairs / handrail / lift / parking sign -> that feature
+       wheelchair symbol in a restroom scene -> accessible toilet sign,
+                         in a parking scene  -> accessible parking sign
+       an entrance (scene or door) with a ramp       -> step-free entrance
+       an entrance with steps and no ramp or lift    -> step-free entrance
+                         NOT seen, with low confidence (one photo is one angle)
+     Nothing seen -> detected=None ("not verified"), never "absent".
+
+Failures: no URLs -> empty result. Some downloads fail -> carry on (noted).
+Every download fails, or the photo model is missing -> ImageAnalysisError,
+so the orchestrator records a warning and does not cache the assessment.
+If CLIP cannot be loaded the photos are still analysed, without scenes
+(noted): symbols then count only as parking signs when YOLO says so.
 
 No database access in this file (see contracts.py).
 """
 
-import math
+import io
 import re
 import time
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
 from app.agents.contracts import (
     ACCESSIBILITY_FEATURE_CLASSES,
+    Detection,
     FeatureFinding,
     ImageAnalysisInput,
     ImageAnalysisOutput,
+    PhotoAnalysis,
 )
 from app.http_utils import USER_AGENT, Throttle
-from app.llm_client import LLMError, generate_json
 
-MAX_IMAGES = 4                 # photos sent to the model per place
+MAX_IMAGES = 12                # photos analysed per place
 THUMB_WIDTH = 960              # a standard Wikimedia thumbnail step
 MAX_IMAGE_BYTES = 5_000_000
 DOWNLOAD_TIMEOUT = 20
-MIN_CONFIDENCE = 0.3
-ABSENT_MAX_CONFIDENCE = 0.6
-DETECTION_METHOD = "vlm"
 MAX_RETRY_AFTER = 10           # seconds we are willing to wait once on HTTP 429
+MIN_SIDE = 200                 # px; smaller photos show too little
+BLUR_MIN = 25.0                # variance of the Laplacian below this = blurred
+DUPLICATE_DISTANCE = 6         # perceptual-hash bits; closer = the same photo
+RELEVANCE_MIN = 0.45           # CLIP share of "a building / its facilities"
+DETECT_CONF = 0.5              # YOLO box confidence needed to count as evidence
+# Lower bar for doors: a door only tells us the photo shows an entrance.
+# (First run on Pune photos, Dec 8: wrong boxes came at 0.37-0.39 - a
+# floor block as "ramp", a balcony as "stairs" - so 0.35 was too low.)
+CLASS_CONF = {"door": 0.4}
+ABSENT_CONFIDENCE = 0.4        # "entrance with steps only": one angle, weak evidence
+DETECTION_METHOD = "yolo"
+
+BACKEND = Path(__file__).resolve().parents[2]
+YOLO_WEIGHTS = BACKEND / "models" / "yolo" / "accessibility.pt"
+CLIP_MODEL = "openai/clip-vit-base-patch32"
 
 wikimedia_throttle = Throttle(1.0)
 
 
 class ImageAnalysisError(RuntimeError):
     """The photos could not be analysed at all (download or model failure)."""
-
-
-# Wording written for photos (the text-oriented descriptions in features.py
-# talk about what a snippet "states"). Keys are ACCESSIBILITY_FEATURE_CLASSES.
-VISUAL_FEATURES: dict[str, str] = {
-    "ramp": "a sloped ramp a wheelchair can use, at an entrance or inside the building",
-    "stairs": "steps or a staircase on the way into the building or between its main areas "
-              "(a BARRIER: report it as present when you see steps)",
-    "handrail": "a handrail or grab rail along steps, a ramp or a walkway",
-    "accessible_entrance": "an entrance a wheelchair user can pass without climbing steps: "
-                           "level with the ground, ramped, or served by a lift",
-    "lift_or_elevator_sign": "a passenger lift / elevator, its doors, or a sign pointing to it "
-                             "(an escalator is NOT a lift)",
-    "accessible_toilet_sign": "a toilet door or sign showing the wheelchair (accessibility) symbol",
-    "accessible_parking_sign": "a parking bay or sign marked with the wheelchair symbol, "
-                               "or a marked drop-off point at the entrance",
-    "pathway_obstruction": "something blocking the walking route for a wheelchair: parked vehicles, "
-                           "vendors, broken paving, a high kerb, poles or debris "
-                           "(a BARRIER: report it as present when you see it)",
-}
-assert set(VISUAL_FEATURES) == set(ACCESSIBILITY_FEATURE_CLASSES)
 
 
 # ── downloading ────────────────────────────────────────────────────────────
@@ -172,101 +169,190 @@ def download_image(url: str) -> tuple[bytes, str]:
     raise ValueError("; ".join(reasons))
 
 
-# ── the model call ─────────────────────────────────────────────────────────
-def build_prompt(location_name: str, photo_count: int) -> str:
-    features = "\n".join(f"- {key}: {text}" for key, text in VISUAL_FEATURES.items())
-    return f"""You check photos of ONE place for wheelchair-accessibility features.
-
-PLACE: {location_name}, Pune, India
-PHOTOS: {photo_count}, each preceded by its label "Photo 1", "Photo 2", ...
-
-FEATURES (use these exact keys):
-{features}
-
-STEP 1. For every photo decide "shows_place": true only if it is a real photograph of this place's building, entrance, grounds or interior. false for maps, floor plans, logos, drawings, paintings, documents, close-ups of objects or exhibits, crowds where the building is not visible, or a different place.
-
-STEP 2. For photos with shows_place true, report the features you can SEE in that photo:
-- "present": the feature is clearly visible.
-- "absent": ONLY when the photo clearly shows the whole spot where the feature would be and it is plainly missing (e.g. the main entrance is fully visible and reachable only by steps -> accessible_entrance absent). A feature that is simply not in the frame is NOT absent: leave it out.
-- confidence: 0.9 clearly visible and unambiguous; 0.6 likely but small, partly hidden or unclear; 0.3 a weak hint. Do not report anything below 0.3.
-- "what": at most 15 words describing what you see.
-Report only what is visible in the photos. Do not use anything you know about the place from elsewhere.
-
-Return JSON only, in this shape:
-{{"photos": [{{"photo": 1, "shows_place": true, "description": "<at most 12 words>"}}],
- "findings": [{{"feature": "ramp", "photo": 1, "status": "present", "confidence": 0.9, "what": "<at most 15 words>"}}]}}"""
+# ── the models (loaded once; tests pass fakes) ──────────────────────────
+SCENES = {
+    "entrance": "a photo of the entrance of a building",
+    "exterior": "a photo of the outside of a building",
+    "interior": "a photo of the inside of a building, a hall or a corridor",
+    "stairs": "a photo of a staircase or steps",
+    "restroom": "a photo of a public restroom or toilet",
+    "parking": "a photo of a parking lot",
+    "lift": "a photo of an elevator",
+}
+NOT_USABLE = {
+    "a portrait": "a portrait photo of a person",
+    "food": "a photo of food or a dish",
+    "a logo or text": "a logo, a poster or a page of text",
+    "a plaque": "an information plaque or notice board covered in text",
+    "a map or plan": "a map or a floor plan",
+    "artwork": "a painting, a drawing or an artwork",
+    "an exhibit or object": "a close-up photo of an object or a museum exhibit",
+    "a crowd or event": "a crowd of people at an event",
+}
 
 
-def _photo_number(value, photo_count: int) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    if value != int(value) or not 1 <= int(value) <= photo_count:
-        return None
-    return int(value)
+class SceneModel:
+    """CLIP zero-shot: scene of a photo, and how likely it is usable at all."""
+
+    def __init__(self, name: str = CLIP_MODEL, device: str | None = None):
+        import torch
+        from transformers import CLIPModel, CLIPProcessor
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.model = CLIPModel.from_pretrained(name).to(self.device).eval()
+        self.processor = CLIPProcessor.from_pretrained(name)
+        self.prompts = list(SCENES.values()) + list(NOT_USABLE.values())
+
+    def classify(self, images) -> list[tuple[str, float, str]]:
+        """[(best scene, relevance = P(any scene), best non-usable label)] per image."""
+        import torch
+        with torch.no_grad():
+            batch = self.processor(text=self.prompts, images=images, return_tensors="pt", padding=True).to(self.device)
+            probs = self.model(**batch).logits_per_image.softmax(dim=-1).cpu().tolist()
+        scene_keys, other_keys = list(SCENES), list(NOT_USABLE)
+        out = []
+        for p in probs:
+            scene_p, other_p = p[:len(scene_keys)], p[len(scene_keys):]
+            scene = scene_keys[max(range(len(scene_p)), key=scene_p.__getitem__)]
+            other = other_keys[max(range(len(other_p)), key=other_p.__getitem__)]
+            out.append((scene, float(sum(scene_p)), other))
+        return out
 
 
-def _confidence(value) -> float | None:
-    if isinstance(value, bool):
-        return None
+class Detector:
+    """The fine-tuned YOLOv8 photo model."""
+
+    def __init__(self, weights: Path = YOLO_WEIGHTS):
+        if not Path(weights).exists():
+            raise FileNotFoundError(f"photo model not trained yet ({weights.name} missing): "
+                                    "run scripts/prepare_yolo_data.py and scripts/train_yolo.py")
+        from ultralytics import YOLO
+        self.model = YOLO(str(weights))
+
+    def detect(self, images) -> list[list[Detection]]:
+        floor = min([DETECT_CONF, *CLASS_CONF.values()])
+        results = self.model.predict(images, conf=floor, verbose=False)
+        out = []
+        for r in results:
+            names = r.names
+            out.append([Detection(label=str(names[int(c)]), confidence=round(float(p), 3),
+                                  box=[round(float(v), 4) for v in xyxy])
+                        for c, p, xyxy in zip(r.boxes.cls.tolist(), r.boxes.conf.tolist(), r.boxes.xyxyn.tolist())
+                        if confident(str(names[int(c)]), float(p))])
+        return out
+
+
+def confident(label: str, confidence: float) -> bool:
+    return confidence >= CLASS_CONF.get(label, DETECT_CONF)
+
+
+_detector = None
+_scenes = None
+_scenes_error = ""
+
+
+def get_detector() -> Detector:
+    global _detector
+    if _detector is None:
+        _detector = Detector()
+    return _detector
+
+
+def get_scene_model():
+    """CLIP, or None (with the reason in _scenes_error) if it cannot be loaded."""
+    global _scenes, _scenes_error
+    if _scenes is None and not _scenes_error:
+        try:
+            _scenes = SceneModel()
+        except Exception as e:                      # no internet for the first download, no torch, ...
+            _scenes_error = f"{type(e).__name__}: {str(e)[:120]}"
+    return _scenes
+
+
+# ── pixel checks ───────────────────────────────────────────────────────────
+def open_image(data: bytes):
+    """bytes -> (RGB PIL image or None, reason when rejected)."""
+    from PIL import Image
     try:
-        c = float(value)
-    except (TypeError, ValueError):
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception:
+        return None, "not a readable image"
+    if img.mode == "P" and "transparency" in img.info:
+        img = img.convert("RGBA")                     # avoids PIL's palette-transparency warning
+    img = img.convert("RGB")
+    if min(img.size) < MIN_SIDE:
+        return None, f"too small ({img.size[0]}x{img.size[1]} px)"
+    blur = sharpness(img)
+    if blur is not None and blur < BLUR_MIN:
+        return None, f"too blurry (sharpness {blur:.0f})"
+    return img, ""
+
+
+def sharpness(img) -> float | None:
+    """Variance of the Laplacian (OpenCV) on a 512 px greyscale copy."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError:
         return None
-    return c if math.isfinite(c) and 0.0 <= c <= 1.0 else None
+    small = img.copy()
+    small.thumbnail((512, 512))
+    grey = cv2.cvtColor(np.asarray(small), cv2.COLOR_RGB2GRAY)
+    return float(cv2.Laplacian(grey, cv2.CV_64F).var())
 
 
-def parse_answer(answer, urls: list[str]) -> tuple[dict[str, FeatureFinding], list[str]]:
-    """Model answer -> (findings per feature, notes). `urls[k-1]` is photo k.
-    Raises ImageAnalysisError if the answer is not the expected shape at all."""
-    if not isinstance(answer, dict) or not isinstance(answer.get("photos"), list):
-        raise ImageAnalysisError("the vision model's answer has no 'photos' list")
-    n = len(urls)
+def photo_hash(img):
+    try:
+        import imagehash
+        return imagehash.phash(img)
+    except ImportError:
+        return None
 
-    accepted: set[int] = set()
-    notes: list[str] = []
-    seen: set[int] = set()
-    for p in answer["photos"]:
-        if not isinstance(p, dict):
-            continue
-        k = _photo_number(p.get("photo"), n)
-        if k is None or k in seen:
-            continue
-        seen.add(k)
-        shows = p.get("shows_place") is True
-        if shows:
-            accepted.add(k)
-        description = " ".join(str(p.get("description") or "").split())[:120]
-        verdict = "shows the place" if shows else "REJECTED (does not show this place)"
-        notes.append(f"Photo {k} {verdict}: {description or 'no description'} [{urls[k - 1]}]")
-    for k in range(1, n + 1):
-        if k not in seen:
-            notes.append(f"Photo {k} REJECTED (the model gave no verdict) [{urls[k - 1]}]")
 
-    # feature -> detected(True/False) -> list of (confidence, photo, what)
+# ── detections + scene -> features ────────────────────────────────────────
+DIRECT = {"ramp": "ramp", "stairs": "stairs", "handrail": "handrail", "lift": "lift_or_elevator_sign",
+          "accessible_parking_sign": "accessible_parking_sign"}
+ENTRANCE_SCENES = {"entrance", "exterior"}
+
+
+def features_in_photo(scene: str | None, detections: list[Detection]) -> dict[str, tuple[bool, float, str]]:
+    """feature -> (detected?, confidence, what was seen) for ONE photo."""
+    best: dict[str, float] = {}
+    for d in detections:
+        best[d.label] = max(best.get(d.label, 0.0), d.confidence)
+    found: dict[str, tuple[bool, float, str]] = {}
+
+    def add(feature, detected, confidence, what):
+        if feature not in found or confidence > found[feature][1]:
+            found[feature] = (detected, round(confidence, 3), what)
+
+    for label, feature in DIRECT.items():
+        if label in best:
+            add(feature, True, best[label], label.replace("_", " "))
+    if "wheelchair_symbol" in best:
+        if scene == "restroom":
+            add("accessible_toilet_sign", True, best["wheelchair_symbol"], "wheelchair symbol in a restroom")
+        elif scene == "parking":
+            add("accessible_parking_sign", True, best["wheelchair_symbol"], "wheelchair symbol in a parking area")
+    at_entrance = scene in ENTRANCE_SCENES or "door" in best
+    if at_entrance and "ramp" in best:
+        add("accessible_entrance", True, min(best["ramp"], 0.85), "entrance with a ramp")
+    elif at_entrance and "stairs" in best and "lift" not in best:
+        add("accessible_entrance", False, min(best["stairs"], ABSENT_CONFIDENCE), "entrance with steps and no ramp")
+    return found
+
+
+def combine(per_photo: list[tuple[str, dict[str, tuple[bool, float, str]]]]) -> dict[str, FeatureFinding]:
+    """Per-photo findings -> one finding per feature. Seeing a feature in one
+    photo beats not seeing it in another (a side entrance can have steps
+    while the main one is ramped)."""
     claims: dict[str, dict[bool, list[tuple[float, int, str]]]] = {}
-    findings = answer.get("findings")
-    for f in findings if isinstance(findings, list) else []:
-        if not isinstance(f, dict):
-            continue
-        feature = f.get("feature")
-        status = f.get("status")
-        k = _photo_number(f.get("photo"), n)
-        c = _confidence(f.get("confidence"))
-        if feature not in VISUAL_FEATURES or status not in ("present", "absent") or k not in accepted or c is None:
-            continue
-        if c < MIN_CONFIDENCE:
-            continue
-        present = status == "present"
-        if not present:
-            c = min(c, ABSENT_MAX_CONFIDENCE)
-        what = " ".join(str(f.get("what") or "").split())[:120]
-        claims.setdefault(feature, {}).setdefault(present, []).append((c, k, what))
-
+    for k, (_, found) in enumerate(per_photo, start=1):
+        for feature, (detected, conf, what) in found.items():
+            claims.setdefault(feature, {}).setdefault(detected, []).append((conf, k, what))
     features: dict[str, FeatureFinding] = {}
     for key in ACCESSIBILITY_FEATURE_CLASSES:
         by_status = claims.get(key, {})
-        # Seeing a feature in one photo beats not seeing it in another: a
-        # building can have a stepped side entrance and a ramped main one.
         detected = True if True in by_status else False if False in by_status else None
         if detected is None:
             features[key] = FeatureFinding(detected=None, confidence=None, source_images=[])
@@ -274,61 +360,104 @@ def parse_answer(answer, urls: list[str]) -> tuple[dict[str, FeatureFinding], li
         items = sorted(by_status[detected], key=lambda t: -t[0])
         photos = list(dict.fromkeys(k for _, k, _ in items))
         features[key] = FeatureFinding(
-            detected=detected,
-            confidence=items[0][0],
-            source_images=[urls[k - 1] for k in photos],
+            detected=detected, confidence=items[0][0],
+            source_images=[per_photo[k - 1][0] for k in photos],
             detection_method=DETECTION_METHOD,
-            descriptions=[f"Photo {k}: {what}" if what else f"Photo {k}" for _, k, what in items],
+            descriptions=[f"Photo {k}: {what} ({conf:.0%})" for conf, k, what in items],
         )
-    return features, notes
+    return features
 
 
 # ── the agent ──────────────────────────────────────────────────────────────
-def _empty(location_id: str, notes: list[str]) -> ImageAnalysisOutput:
+def _empty(location_id: str, notes: list[str], photos=None) -> ImageAnalysisOutput:
     return ImageAnalysisOutput(
         location_id=location_id,
         features={k: FeatureFinding(detected=None, confidence=None, source_images=[])
                   for k in ACCESSIBILITY_FEATURE_CLASSES},
-        processed_image_count=0,
-        notes=notes,
+        processed_image_count=0, notes=notes, photos=photos or [],
     )
 
 
-def analyze_images(input: ImageAnalysisInput) -> ImageAnalysisOutput:
+def analyze_images(input: ImageAnalysisInput, detector=None, scene_model=None) -> ImageAnalysisOutput:
     urls = list(dict.fromkeys(canonical_url(u) for u in input.image_urls if u and u.strip()))
     if not urls:
         return _empty(input.location_id, ["no photos to analyse"])
 
-    images: list[tuple[bytes, str]] = []
-    used: list[str] = []
+    photos: list[PhotoAnalysis] = []
+    kept: list[tuple[str, object]] = []                 # (url, image)
     notes: list[str] = []
+    hashes = []
+    downloaded = 0
     for url in urls:
-        if len(images) == MAX_IMAGES:
+        if len(kept) == MAX_IMAGES:
             break
         try:
-            images.append(download_image(url))
-            used.append(url)
+            data, _ = download_image(url)
         except ValueError as e:
             notes.append(f"skipped (download failed: {e}) [{url}]")
-    if not images:
+            continue
+        downloaded += 1
+        img, why = open_image(data)
+        if img is None:
+            photos.append(PhotoAnalysis(url=url, kept=False, reason=why))
+            continue
+        h = photo_hash(img)
+        if h is not None and any(h - other <= DUPLICATE_DISTANCE for other in hashes):
+            photos.append(PhotoAnalysis(url=url, kept=False, reason="a near-duplicate of another photo"))
+            continue
+        if h is not None:
+            hashes.append(h)
+        kept.append((url, img))
+    if not downloaded:
         raise ImageAnalysisError(f"none of the {len(urls)} photos could be downloaded: " + "; ".join(notes))
 
     try:
-        answer = generate_json(build_prompt(input.location_name, len(images)), images=images)
-    except LLMError as e:
-        raise ImageAnalysisError(f"vision model failed: {e}") from e
+        detector = detector or get_detector()
+    except Exception as e:
+        raise ImageAnalysisError(str(e)) from e
+    scene_model = scene_model if scene_model is not None else get_scene_model()
+    if scene_model is None and kept:
+        notes.append(f"scene filter (CLIP) unavailable ({_scenes_error}): photos analysed without it")
 
-    features, verdicts = parse_answer(answer, used)
+    scenes = scene_model.classify([img for _, img in kept]) if scene_model is not None and kept else \
+        [(None, None, "")] * len(kept)
+    usable = []
+    for (url, img), (scene, relevance, other) in zip(kept, scenes):
+        if relevance is not None and relevance < RELEVANCE_MIN:
+            photos.append(PhotoAnalysis(url=url, kept=False, scene=scene, relevance=round(relevance, 3),
+                                        reason=f"looks like {other}, not the building"))
+            continue
+        usable.append((url, img, scene, relevance))
+
+    try:
+        detections = detector.detect([img for _, img, _, _ in usable]) if usable else []
+    except Exception as e:
+        raise ImageAnalysisError(f"photo model failed: {type(e).__name__}: {e}") from e
+
+    per_photo = []
+    for (url, _, scene, relevance), found_boxes in zip(usable, detections):
+        photos.append(PhotoAnalysis(url=url, kept=True, scene=scene,
+                                    relevance=None if relevance is None else round(relevance, 3),
+                                    detections=found_boxes))
+        per_photo.append((url, features_in_photo(scene, found_boxes)))
+    for k, p in enumerate([p for p in photos if p.kept], start=1):
+        seen = ", ".join(f"{d.label} {d.confidence:.0%}" for d in p.detections) or "nothing of interest"
+        notes.append(f"Photo {k} ({p.scene or 'scene unknown'}): {seen} [{p.url}]")
+    for p in photos:
+        if not p.kept:
+            notes.append(f"rejected: {p.reason} [{p.url}]")
+
     return ImageAnalysisOutput(
         location_id=input.location_id,
-        features=features,
-        processed_image_count=len(images),
-        notes=verdicts + notes,
+        features=combine(per_photo),
+        processed_image_count=len(usable),
+        notes=notes,
+        photos=photos,
     )
 
 
 if __name__ == "__main__":
-    # Live test (internet + Gemini): python -m app.agents.image_analysis "Place name" URL [URL ...]
+    # Live test: python -m app.agents.image_analysis "Place name" URL [URL ...]
     import sys
     if len(sys.argv) < 3:
         sys.exit('usage: python -m app.agents.image_analysis "Place name" IMAGE_URL [IMAGE_URL ...]')

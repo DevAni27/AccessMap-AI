@@ -25,6 +25,8 @@ def create_tables() -> None:
     with engine.begin() as conn:
         # Needed for the Geography column; harmless if already enabled.
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
+        # pgvector, for the guideline clause embeddings (RAG).
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(bind=engine)
     # create_all never alters existing tables; columns added after a table
     # was first created are added here (idempotent, keeps existing data).

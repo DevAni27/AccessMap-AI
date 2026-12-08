@@ -124,3 +124,125 @@ def test_known_requirements_are_retrievable():
     assert "1:12" in ramp
     handrail = " ".join(c.text for c in idx.for_feature("handrail", k=3))
     assert "900" in handrail
+
+
+# ── hybrid retrieval (Step 4) ─────────────────────────────────────────────
+
+class FakeEmbedder:
+    """Bag-of-concepts vectors: enough to tell meaning from wording in tests."""
+    CONCEPTS = [("ramp", "slope", "gradient"), ("toilet", "wc", "restroom"), ("handrail", "grab", "rail")]
+
+    def encode(self, texts):
+        out = []
+        for t in texts:
+            t = t.lower()
+            v = [float(any(w in t for w in words)) for words in self.CONCEPTS]
+            norm = sum(x * x for x in v) ** 0.5 or 1.0
+            out.append([x / norm for x in v])
+        return out
+
+
+class FakeReranker:
+    def __init__(self, favourite):
+        self.favourite = favourite
+        self.calls = 0
+
+    def score(self, query, passages):
+        self.calls += 1
+        return [1.0 if self.favourite in p else 0.0 for p in passages]
+
+
+def hybrid(reranker=None):
+    idx = index()
+    emb = FakeEmbedder()
+    store = g.MemoryVectorStore([c.id for c in idx.clauses], emb.encode([g.clause_text(c) for c in idx.clauses]))
+    return g.HybridRetriever(idx, embedder=emb, store=store, reranker=reranker)
+
+
+def test_rrf_rewards_agreement_and_ignores_score_scales():
+    assert g.rrf(["a", "b", "c"], ["c", "a"]) == ["a", "c", "b"]
+    assert g.rrf(["x"]) == ["x"] and g.rrf() == []
+
+
+def test_dense_retrieval_finds_meaning_without_shared_words():
+    r = hybrid()
+    hits = r.ranked("slope for wheelchairs", None, 2, use_bm25=False)   # no clause says "slope"
+    assert {c.id for c in hits} <= {"3.10.1", "3.10.2", "4.6.1", "4.9.1"} and hits[0].id in {"3.10.1", "4.6.1", "3.10.2"}
+    assert r.ranked("slope for wheelchairs", None, 2, use_dense=False) == []          # BM25 alone finds nothing
+
+
+def test_routing_still_applies_to_dense_hits():
+    hits = hybrid().ranked("toilet grab bars", ("3.10",), 3)
+    assert hits and all(c.section == "3.10" for c in hits)
+
+
+def test_the_reranker_has_the_last_word():
+    rr = FakeReranker("landing")
+    hits = hybrid(rr).for_feature("ramp", k=2)
+    assert hits[0].id == "3.10.2" and rr.calls == 1
+
+
+def test_method_names_every_stage_used():
+    assert hybrid(FakeReranker("x")).method == "BM25 + MiniLM embeddings (in-memory vectors) + cross-encoder re-ranking"
+    assert g.HybridRetriever(index()).method == "BM25"
+
+
+def test_requirement_sentences_are_verbatim_and_prefer_requirements():
+    c = g.Clause(id="9.1", section="9", title="Ramps", page=1,
+                 text="Ramps are useful for many people. Ramps shall not be steeper than 1:12 for wheelchair users. "
+                      "See Table 3 for other values of ramp length.")
+    (sentence, clause), = g.requirement_sentences("ramp gradient wheelchair", [c])
+    assert sentence == "Ramps shall not be steeper than 1:12 for wheelchair users." and clause is c
+    assert sentence in c.text
+
+
+def test_pgvector_store_orders_by_cosine_distance(db):
+    from sqlalchemy import text
+    from app.agents.guideline_store import PgVectorStore
+    from app.ml.embeddings import EMBEDDING_MODEL
+    conn = db.connection()
+    conn.execute(text("DELETE FROM guideline_clauses"))
+    rows = {"a": [1.0, 0.0], "b": [0.6, 0.8], "c": [0.0, 1.0]}
+    for cid, v in rows.items():
+        vec = "[" + ",".join(str(x) for x in v + [0.0] * 382) + "]"
+        conn.execute(text("INSERT INTO guideline_clauses (id, section, title, page, text, embedding, model) "
+                          "VALUES (:id, 's', 't', 1, 'x', CAST(:v AS vector), :m)"), {"id": cid, "v": vec, "m": EMBEDDING_MODEL})
+
+    class Engine:                                    # the store's queries run inside this test's transaction
+        def connect(self):
+            import contextlib
+            return contextlib.nullcontext(conn)
+
+    store = PgVectorStore(Engine())
+    q = [1.0, 0.1] + [0.0] * 382
+    assert store.count == 3 and store.nearest(q, None, 3) == ["a", "b", "c"]
+    assert store.nearest(q, ["c", "b"], 1) == ["b"]
+
+
+def test_an_empty_pgvector_table_is_reported(db):
+    from sqlalchemy import text
+    from app.agents.guideline_store import PgVectorStore
+    conn = db.connection()
+    conn.execute(text("DELETE FROM guideline_clauses"))
+
+    class Engine:
+        def connect(self):
+            import contextlib
+            return contextlib.nullcontext(conn)
+
+    with pytest.raises(LookupError, match="build_guideline_index"):
+        PgVectorStore(Engine())
+
+
+def test_a_confident_model_cannot_pick_figure_labels_or_childrens_sizes():
+    c = g.Clause(id="9.2", section="9", title="Toilets", page=1,
+                 text="Male section shall have at least one urinal for children at a lower height. "
+                      "Ramps it shall Warning Tiles Landing Up Landing be considered gentle. "
+                      "The accessible toilet shall have a clear turning space of 1500 mm for a wheelchair.")
+
+    class LovesJunk:
+        def score(self, query, passages):
+            return [100.0 if ("urinal" in p or "Warning" in p) else -5.0 for p in passages]
+
+    (sentence, _), = g.requirement_sentences("accessible toilet wheelchair", [c], LovesJunk())
+    assert sentence.startswith("The accessible toilet shall have a clear turning space")

@@ -518,9 +518,14 @@ def _supplementary(status: str) -> str:
     return "not read: " + status.split(":", 1)[1].strip() if status.startswith("unavailable") else status
 
 
+MAX_WEBSITE_PHOTOS = 6
+
+
 def full_text_sentences(source_urls: list[str], tags: dict, names: list[str],
-                        status: dict[str, str]) -> list[EvidenceSentence]:
-    """Sentences of the relevant result pages and of the official website."""
+                        status: dict[str, str], photos_out: list[str] | None = None) -> list[EvidenceSentence]:
+    """Sentences of the relevant result pages and of the official website.
+    The website's own photos (entrances, interiors, facilities: what Commons
+    rarely has) are appended to photos_out when given."""
     sentences: list[EvidenceSentence] = []
     try:
         pages = _read_pages(source_urls, names)
@@ -533,6 +538,8 @@ def full_text_sentences(source_urls: list[str], tags: dict, names: list[str],
         site = _website_evidence(tags, names)
         sentences += [EvidenceSentence(text=x.text, source="official website", url=x.url)
                       for x in site.sentences]
+        if photos_out is not None:
+            photos_out.extend(p.url for p in site.photos[:MAX_WEBSITE_PHOTOS])
         status["website"] = _supplementary(site.status)
     except Exception as e:
         status["website"] = f"not read: {type(e).__name__}: {e}"
@@ -568,7 +575,8 @@ def fetch_web_evidence(input: WebEvidenceInput, full_text: bool = True) -> WebEv
 
     # 2. Web text
     text_snippets, source_urls, status["web_text"] = search_text_results(names)
-    sentences = full_text_sentences(source_urls, tags, names, status) if full_text else []
+    website_photos: list[str] = []
+    sentences = full_text_sentences(source_urls, tags, names, status, website_photos) if full_text else []
 
     # 3. Images, ranked by how sure we are they show THIS place:
     #    a. the place's own Commons category (OSM links it);
@@ -615,6 +623,12 @@ def fetch_web_evidence(input: WebEvidenceInput, full_text: bool = True) -> WebEv
             status["images"] = "ok: no usable photos found on Wikimedia Commons"
     except Exception as e:
         status["images"] = f"unavailable: {type(e).__name__}: {e}"
+
+    # The official website's photos come after the provable Commons ones
+    # (the image agent's scene filter drops banners, logos and people).
+    added = _add_new(image_urls, website_photos)
+    if added:
+        status["images"] = status.get("images", "ok") + f"; {added} from the official website"
 
     return WebEvidenceOutput(
         location_id=input.location_id,

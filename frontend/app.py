@@ -10,6 +10,7 @@ Set ACCESSMAP_API if the backend is not on http://localhost:8000.
 """
 
 import html
+import io
 import os
 import re
 from datetime import datetime
@@ -262,7 +263,8 @@ def guidelines_tab(report):
         return
     labels = {f["feature"]: f["label"] for f in report["scoring"].get("features", [])}
     st.caption("Grounded in the Harmonised Guidelines & Standards for Universal Accessibility in India 2021 (MoHUA). "
-               "Every explanation cites the clauses it uses.")
+               "Clauses are found by hybrid retrieval (BM25 + MiniLM embeddings in pgvector, re-ranked by a "
+               "cross-encoder); the requirement is quoted word for word, so every number is the guideline's own.")
     for e in explanations:
         st.markdown(f"**{labels.get(e['feature'], e['feature'])}**")
         st.write(e["explanation"])
@@ -271,26 +273,82 @@ def guidelines_tab(report):
                 st.write(c["text_excerpt"])
 
 
-def photos_tab(location_id, report):
+BOX_COLOURS = {"ramp": (22, 163, 74), "stairs": (220, 38, 38), "handrail": (37, 99, 235), "lift": (147, 51, 234),
+               "escalator": (100, 116, 139), "wheelchair_symbol": (14, 165, 233),
+               "accessible_parking_sign": (234, 179, 8), "door": (249, 115, 22)}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def photo_bytes(url: str) -> bytes | None:
     try:
-        urls = latest_images(location_id)
-    except BackendError as e:
-        st.error(str(e))
+        r = requests.get(thumb(url, 960), timeout=20,
+                         headers={"User-Agent": "AccessMapAI/0.1 (https://github.com/DevAni27/AccessMap-AI; college project)"})
+        r.raise_for_status()
+        return r.content
+    except requests.RequestException:
+        return None
+
+
+def with_boxes(data: bytes, detections: list[dict]):
+    """The photo with the photo model's boxes and labels drawn on it."""
+    from PIL import Image, ImageDraw
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    draw = ImageDraw.Draw(img)
+    w, h = img.size
+    line = max(2, w // 250)
+    for d in detections:
+        x1, y1, x2, y2 = d["box"]
+        colour = BOX_COLOURS.get(d["label"], (0, 0, 0))
+        draw.rectangle([x1 * w, y1 * h, x2 * w, y2 * h], outline=colour, width=line)
+        tag = f"{d['label'].replace('_', ' ')} {d['confidence']:.0%}"
+        tw = draw.textlength(tag) + 8
+        draw.rectangle([x1 * w, max(0, y1 * h - 16), x1 * w + tw, max(16, y1 * h)], fill=colour)
+        draw.text((x1 * w + 4, max(0, y1 * h - 15)), tag, fill=(255, 255, 255))
+    return img
+
+
+def photos_tab(location_id, report):
+    photos = report.get("photos") or []
+    if not photos:                                   # an assessment from before the photo model
+        try:
+            urls = latest_images(location_id)
+        except BackendError as e:
+            st.error(str(e))
+            return
+        if not urls:
+            st.info("No usable photos of this place were found (Wikimedia Commons, official website).")
+            return
+        cols = st.columns(3)
+        for i, u in enumerate(urls):
+            cols[i % 3].image(thumb(u), caption=f"Photo {i + 1}", use_container_width=True)
         return
-    if not urls:
-        st.info("No usable photos of this place were found on Wikimedia Commons.")
-        return
+
+    kept = [p for p in photos if p["kept"]]
+    rejected = [p for p in photos if not p["kept"]]
     seen = [o for o in report.get("observations", []) if o["source"] == "image"]
+    st.markdown(f"**{len(kept)} photos analysed** by our photo model (YOLOv8 fine-tuned on accessibility "
+                f"datasets) after a CLIP scene check; {len(rejected)} rejected.")
     if seen:
-        st.markdown("**What the vision model saw**")
         for o in seen:
-            verdict = "present" if o["status"] == "detected" else "absent"
-            st.markdown(f"- {o['feature'].replace('_', ' ')}: {verdict} ({o['confidence']:.0%}) — "
-                        f"{o['evidence'].split(' (')[0].removeprefix('vlm: ')}")
-    cols = st.columns(3)
-    for i, u in enumerate(urls):
-        cols[i % 3].image(thumb(u), caption=f"Photo {i + 1}", use_container_width=True)
-    st.caption("Photos: Wikimedia Commons (various authors, free licences).")
+            verdict = "seen" if o["status"] == "detected" else "not seen at the entrance"
+            st.markdown(f"- **{o['feature'].replace('_', ' ')}**: {verdict} ({o['confidence']:.0%}) — "
+                        f"{html.escape(o['evidence'].split(' (')[0].removeprefix('yolo: '))}")
+    else:
+        st.caption("The photo model found no accessibility features in these photos.")
+    cols = st.columns(2)
+    for i, p in enumerate(kept):
+        data = photo_bytes(p["url"])
+        found = ", ".join(f"{d['label'].replace('_', ' ')} {d['confidence']:.0%}" for d in p["detections"]) or "nothing found"
+        caption = f"Photo {i + 1} · {p.get('scene') or 'scene unknown'} · {found}"
+        if data is None:
+            cols[i % 2].image(thumb(p["url"]), caption=caption, use_container_width=True)
+        else:
+            cols[i % 2].image(with_boxes(data, p["detections"]), caption=caption, use_container_width=True)
+    if rejected:
+        with st.expander(f"Rejected photos ({len(rejected)})"):
+            for p in rejected:
+                st.markdown(f"- {html.escape(p['reason'])} — [{html.escape(p['url'].rsplit('/', 1)[-1][:60])}]({p['url']})")
+    st.caption("Photos: Wikimedia Commons (various authors, free licences) and the place's official website.")
 
 
 def alternatives_tab(report):
@@ -316,9 +374,47 @@ def alternatives_tab(report):
         tooltip={"text": "{name}\nscore {score}"}), height=340)
     st.caption("Red: this place · Green: suggested alternatives")
 
+    with st.container(border=True):
+        st.markdown("**Find more places nearby**  \n<span class='muted'>The discovery agent looks up every "
+                    f"{loc['category'].replace('_', ' ')} OpenStreetMap knows around this place, stores them and "
+                    "assesses up to 3 new ones (about a minute each).</span>", unsafe_allow_html=True)
+        d1, d2 = st.columns([2, 1])
+        disc_radius = d1.select_slider("Discovery radius", options=[1, 2, 3, 5], value=3, format_func=lambda v: f"{v} km")
+        if d2.button("Discover & assess", key="discover", use_container_width=True):
+            with st.spinner("Searching OpenStreetMap and assessing new places..."):
+                try:
+                    found = call("POST", f"/locations/{loc['location_id']}/discover",
+                                 params={"radius_km": disc_radius, "assess": 3}, timeout=900)
+                except BackendError as e:
+                    st.error(str(e))
+                else:
+                    st.session_state["discovery_msg"] = (
+                        f"OpenStreetMap: {found['found']} places of this kind within {disc_radius} km "
+                        f"({found['stored_new']} new). Assessed now: "
+                        + (", ".join(f"{p['name']} ({p['overall_score']:.0f}, {p['evidence_level']} evidence)"
+                                     if p.get("overall_score") is not None else p["name"]
+                                     for p in found.get("assessed_places", [])) or "none") + ".",
+                        found["failed"])
+                    places.clear()
+                    st.rerun()
+        msg = st.session_state.pop("discovery_msg", None)
+        if msg:
+            st.success(msg[0])
+            for f in msg[1]:
+                st.warning(f"Not assessed: {f}")
+
     if not alts:
         st.info(data.get("note") or "No alternatives found.")
-        return
+        try:
+            others = call("GET", f"/locations/{loc['location_id']}/alternatives",
+                          params={"radius_km": radius, "limit": 5, "better_only": "false"})["alternatives"]
+        except BackendError:
+            others = []
+        if not others:
+            return
+        st.markdown("**Other assessed places of this kind nearby** <span class='muted'>(not more accessible "
+                    "than this one by our evidence)</span>", unsafe_allow_html=True)
+        alts = others
     for a in alts:
         with st.container(border=True):
             c1, c2 = st.columns([3, 1])
@@ -339,8 +435,10 @@ def sources_footer(report):
             st.write(f"**{source}**: {status}")
         st.write("Agents: location resolution (OpenStreetMap) → evidence retrieval (OSM tags, web search, "
                  "Wikimedia Commons) → text analysis (OSM rules + our fine-tuned DeBERTa text model, every finding linked to its sentence) → image analysis "
-                 "(Gemini vision) → evidence fusion & scoring → guideline verification (RAG over the "
-                 "Harmonised Guidelines 2021).")
+                 "(CLIP scene check + our fine-tuned YOLOv8) → evidence fusion & scoring → guideline verification (RAG over the "
+                 "Harmonised Guidelines 2021: BM25 + MiniLM embeddings in pgvector + cross-encoder re-ranking, "
+                 "requirements quoted word for word) → recommendations (PostGIS, plus a discovery agent that finds "
+                 "and assesses nearby places from OpenStreetMap). No LLM is used.")
 
 
 if ss.location_id is None:
