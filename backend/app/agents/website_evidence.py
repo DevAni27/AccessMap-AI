@@ -470,6 +470,20 @@ def crawl_website(website: str, found_via: str, fetch=_get_html, robots=_robots,
     return ev
 
 
+MIN_SENTENCES_TO_JUDGE = 5     # a site this talkative must name the place somewhere
+
+
+def names_the_place(ev: "WebsiteEvidence", names: list[str]) -> bool:
+    """Does any sentence of the site use a distinctive word of the place's
+    name? An OSM website link can outlive its owner: rela-institute's domain
+    now serves an Indonesian gambling page. Sites with almost no text are
+    given the benefit of the doubt (nothing there can mislead the text model)."""
+    tokens = {t for name in names for t in _name_tokens(name)}
+    if not tokens or len(ev.sentences) < MIN_SENTENCES_TO_JUDGE:
+        return True
+    return any(tokens & set(re.findall(r"[a-z0-9]+", s.text.lower())) for s in ev.sentences)
+
+
 def collect_website_evidence(osm_tags: dict, names: list[str], candidates=website_candidates,
                              crawl=crawl_website) -> WebsiteEvidence:
     """Find the official site and read it, trying the next candidate when one
@@ -486,6 +500,10 @@ def collect_website_evidence(osm_tags: dict, names: list[str], candidates=websit
                 ev = crawl(website, via, require_city=(via == "search"))
             except Exception as e:
                 ev = WebsiteEvidence(website=website, found_via=via, status=f"unavailable: {type(e).__name__}: {e}")
+            if ev.status.startswith("ok") and not names_the_place(ev, names):
+                ev = WebsiteEvidence(website=website, found_via=via,
+                                     status=f"rejected: {site_key(website)} never names the place "
+                                            f"({len(ev.sentences)} sentences read), so it is not its site")
             if ev.status.startswith("ok"):
                 ev.skipped = [f"tried first: {n}" for n in notes] + ev.skipped
                 return ev

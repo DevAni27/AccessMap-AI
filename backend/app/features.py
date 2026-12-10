@@ -51,6 +51,35 @@ SCORING_CATEGORIES: dict[str, Category] = {
 
 
 @dataclass(frozen=True)
+class Profile:
+    """Whose accessibility the score is for. The evidence and category scores
+    are the same for everyone; only how much each category matters changes
+    (a stroller needs a step-free way in but no accessible seating; someone
+    who walks with a walker needs seating and handrails more than parking)."""
+    key: str
+    label: str
+    description: str
+    weights: dict[str, float]   # category key -> share of the score; sums to 1.0
+
+
+DEFAULT_PROFILE = "wheelchair"
+
+PROFILES: dict[str, Profile] = {p.key: p for p in [
+    Profile("wheelchair", "Wheelchair user",
+            "Needs a step-free entrance, a ramp or lift, room to move inside and an accessible toilet.",
+            {k: c.weight for k, c in SCORING_CATEGORIES.items()}),
+    Profile("walker", "Elderly / walker or crutches",
+            "Can manage a step or two, but needs a lift between floors, smooth paths and places to sit.",
+            {"entrance": 0.15, "ramp_or_lift": 0.20, "internal_movement": 0.10, "restroom": 0.15,
+             "parking": 0.10, "pathway": 0.15, "seating": 0.15}),
+    Profile("stroller", "Parent with a stroller",
+            "Needs a step-free way in, a lift or ramp between floors and clear paths; seating matters little.",
+            {"entrance": 0.25, "ramp_or_lift": 0.25, "internal_movement": 0.15, "restroom": 0.10,
+             "parking": 0.10, "pathway": 0.15, "seating": 0.0}),
+]}
+
+
+@dataclass(frozen=True)
 class Feature:
     key: str
     label: str
@@ -129,6 +158,13 @@ def _validate() -> None:
     for f in FEATURES.values():
         if f.category is not None and f.category not in SCORING_CATEGORIES:
             raise ValueError(f"{f.key}: unknown category {f.category!r}")
+    if DEFAULT_PROFILE not in PROFILES:
+        raise ValueError("DEFAULT_PROFILE missing from PROFILES")
+    for p in PROFILES.values():
+        if set(p.weights) != set(SCORING_CATEGORIES):
+            raise ValueError(f"profile {p.key}: weights must cover exactly the scoring categories")
+        if abs(sum(p.weights.values()) - 1.0) > 1e-9:
+            raise ValueError(f"profile {p.key}: weights must sum to 1.0")
     unused = set(SCORING_CATEGORIES) - {f.category for f in FEATURES.values()}
     if unused:
         raise ValueError(f"categories with no features: {sorted(unused)}")

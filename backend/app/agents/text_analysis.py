@@ -25,6 +25,8 @@ Principles that matter downstream:
 No database access in this file (see contracts.py).
 """
 
+import re
+
 from app.agents.contracts import (
     Observation,
     OSMTag,
@@ -91,6 +93,10 @@ MAX_SENTENCES = 120          # per place, accessibility candidates first
 MIN_CHARS, MAX_CHARS = 20, 600
 MAX_QUOTES_PER_CLAIM = 3     # shown in the report; Scoring counts a claim once
 MIN_CONFIDENCE = 0.3
+# A review site's poll printed as text: "Is it easily accessible with a
+# wheelchair? No So-so. Definitely!" lists the answer OPTIONS, not an answer,
+# yet reads like "No". (COEP lost 7 points to exactly this snippet.)
+POLL_OPTIONS = re.compile(r"\?\s+(?:Yes|No|So-so|Maybe|Definitely)[.!]?\s+(?:Yes|No|So-so|Maybe|Definitely)\b")
 
 _reader = None               # the loaded model (loading takes a few seconds, so once)
 
@@ -138,7 +144,7 @@ def select_sentences(input: TextAnalysisInput) -> list[dict]:
     seen, first, rest = set(), [], []
     for s in raw:
         text = " ".join(str(s["text"] or "").split())
-        if not MIN_CHARS <= len(text) <= MAX_CHARS or text.casefold() in seen:
+        if not MIN_CHARS <= len(text) <= MAX_CHARS or text.casefold() in seen or POLL_OPTIONS.search(text):
             continue
         seen.add(text.casefold())
         item = {**s, "text": text}

@@ -93,6 +93,14 @@ def _bm25_guideline_retriever(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_image_search(monkeypatch):
+    """Tests never search the web for photos: the image search finds nothing
+    unless a test gives it results."""
+    from app.agents import web_evidence
+    monkeypatch.setattr(web_evidence, "_image_search", lambda query: [])
+
+
+@pytest.fixture(autouse=True)
 def _no_real_place_discovery(monkeypatch):
     """Tests never query OpenStreetMap: the discovery agent finds nothing
     unless a test gives it places."""

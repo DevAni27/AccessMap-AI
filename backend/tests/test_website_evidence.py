@@ -469,3 +469,20 @@ def test_subpages_that_redirect_off_site_are_not_read():
     ev = we.crawl_website(ROOT, "osm", fetch=site.fetch, robots=site.robots)
     assert "https://www.facebook.com/rubyhall" not in ev.pages
     assert not any("Off-site" in s.text for s in ev.sentences)
+
+
+def site_with(*texts):
+    return we.WebsiteEvidence(website="https://a.org/", found_via="osm", status="ok (read)",
+                              sentences=[we.Sentence(text=t, url="https://a.org/", mentions_access=False) for t in texts])
+
+
+def test_a_site_that_never_names_the_place_is_not_its_site():
+    hijacked = site_with(*[f"SOMATOTO memberikan kesan platform yang tertata {i}." for i in range(6)])
+    real = site_with(*[f"Filler sentence number {i}." for i in range(6)], "Welcome to RELA Institute, Chromepet.")
+    assert not we.names_the_place(hijacked, ["RELA INSTITUTE - RUBY HALL CLINIC"])
+    assert we.names_the_place(real, ["RELA INSTITUTE - RUBY HALL CLINIC"])
+    assert we.names_the_place(site_with("Almost nothing here."), ["RELA Institute"])   # too little text to judge
+
+    ev = we.collect_website_evidence({}, ["RELA Institute"], candidates=candidates_of(("https://a.org/", "osm")),
+                                     crawl=lambda website, via, require_city=False: hijacked)
+    assert ev.website is None and "a.org (osm) rejected: a.org never names the place" in ev.status

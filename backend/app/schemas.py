@@ -9,7 +9,7 @@ geom). Response schemas state exactly what leaves the API.
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.agents.contracts import (
     CategoryScore,
@@ -19,6 +19,7 @@ from app.agents.contracts import (
     Observation,
     OSMTag,
     PhotoAnalysis,
+    ProfileScore,
     ScoringOutput,
 )
 
@@ -130,6 +131,20 @@ class PlaceSummary(BaseModel):
     verified_features: list[str] = []
     barrier_features: list[str] = []
     category_scores: list[CategoryScore] = []
+    profiles: list[ProfileScore] = []       # the score for each mobility profile (filled from category_scores)
+
+    @model_validator(mode="after")
+    def _fill_profiles(self):
+        if not self.profiles and self.category_scores:
+            from app.agents.scoring import profile_scores
+            self.profiles = profile_scores(self.category_scores)
+        return self
+
+    def score_for(self, profile: str | None) -> float | None:
+        """overall_score for the default profile, else that profile's score."""
+        if profile is None or self.overall_score is None:
+            return self.overall_score
+        return next((p.score for p in self.profiles if p.profile == profile), self.overall_score)
 
 
 class Alternative(PlaceSummary):

@@ -86,16 +86,19 @@ _COMMONS_ORIGINAL = re.compile(
 
 
 def canonical_url(url: str) -> str:
-    """The URL without query string or fragment. The Commons API appends
-    tracking parameters (?utm_source=...) to file URLs; they are not part
-    of the file's address and stop the thumbnail rewrite from matching."""
+    """The URL without fragment, and for Wikimedia without query string: the
+    Commons API appends tracking parameters (?utm_source=...) to file URLs;
+    they are not part of the file's address and stop the thumbnail rewrite
+    from matching. Other hosts keep their query (an image CDN may need it:
+    photos from web image search)."""
     parts = urlsplit(url.strip())
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    query = "" if parts.netloc.endswith("wikimedia.org") else parts.query
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, query, ""))
 
 
 def thumbnail_url(url: str, width: int = THUMB_WIDTH) -> str:
     """Commons original -> its thumbnail URL (served from Wikimedia's cache,
-    unlike originals). Other URLs are returned without query string."""
+    unlike originals). Other URLs are returned as canonical_url gives them."""
     url = canonical_url(url)
     m = _COMMONS_ORIGINAL.match(url)
     if not m:

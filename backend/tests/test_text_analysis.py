@@ -154,3 +154,14 @@ def test_output_order_is_stable():
     order = list(ta.FEATURES)
     keys = [order.index(o.feature) for o in out.observations]
     assert keys == sorted(keys)
+
+
+def test_a_review_sites_poll_options_are_not_read_as_an_answer():
+    poll = ("COEP Technological University - Review — Definitely, it's clean and easily accessible! Is it easily "
+            "accessible with a wheelchair? No So-so. Definitely! Is the place air conditioned? No Only a small ...")
+    answer = "Is it wheelchair accessible? Yes, no steps at the entrance and a lift inside."
+    attributes = "Accessibility. Wheelchair-accessible entrance; Wheelchair-accessible car park."
+    chosen = [s["text"] for s in ta.select_sentences(TextAnalysisInput(
+        location_id="l", location_name="COEP", category="college", osm_tags=[],
+        text_snippets=[poll, answer, attributes], sentences=[]))]
+    assert chosen == [answer, attributes]

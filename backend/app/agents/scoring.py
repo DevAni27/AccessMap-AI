@@ -40,6 +40,7 @@ from app.agents.contracts import (
     CategoryScore,
     FeatureAssessment,
     Observation,
+    ProfileScore,
     ScoringInput,
     ScoringOutput,
 )
@@ -48,12 +49,13 @@ from app.features import (
     FEATURES,
     NOT_DETECTED,
     NOT_VERIFIED,
+    PROFILES,
     SCORING_CATEGORIES,
     Feature,
 )
 
 # How much each kind of source is trusted. OSM tags are explicit, structured
-# statements by mappers; text is scraped web prose read by an LLM; image
+# statements by mappers; text is web prose read by our text model; image
 # detectors are the noisiest.
 # "user": reports from visitors through the app (Confirm / Dispute); a person
 # who was there is more direct than web text, less than a curated map tag.
@@ -157,6 +159,31 @@ def _evidence_level(confidence_score: float) -> str:
     return "high"
 
 
+def _field(c, name):
+    return c[name] if isinstance(c, dict) else getattr(c, name)
+
+
+def profile_scores(category_scores) -> list[ProfileScore]:
+    """The score and confidence for every profile in PROFILES, from the same
+    category scores (CategoryScore objects or their dicts). For the default
+    profile this equals overall_score / confidence_score."""
+    by_key = {_field(c, "category"): c for c in category_scores}
+    out = []
+    for p in PROFILES.values():
+        # a category missing from old data counts like one without evidence: neutral, zero confidence
+        score = sum(w * (_field(by_key[k], "score") if k in by_key else NEUTRAL_SCORE) for k, w in p.weights.items())
+        conf = 100 * sum(w * _field(by_key[k], "confidence") for k, w in p.weights.items() if k in by_key)
+        out.append(ProfileScore(profile=p.key, label=p.label, score=round(score, 1), confidence=round(conf, 1),
+                                evidence_level=_evidence_level(conf)))
+    return out
+
+
+def profile_score(category_scores, profile: str) -> ProfileScore:
+    if profile not in PROFILES:
+        raise ValueError(f"unknown profile {profile!r}; choose from {sorted(PROFILES)}")
+    return next(p for p in profile_scores(category_scores) if p.profile == profile)
+
+
 def score_location(input: ScoringInput) -> ScoringOutput:
     warnings: list[str] = []
     by_feature: dict[str, list[Observation]] = {key: [] for key in FEATURES}
@@ -187,4 +214,5 @@ def score_location(input: ScoringInput) -> ScoringOutput:
         absent_features=keys("benefit", NOT_DETECTED),
         unverified_features=[k for k, a in assessed.items() if a.status in (NOT_VERIFIED, "uncertain")],
         warnings=warnings,
+        profiles=profile_scores(categories),
     )

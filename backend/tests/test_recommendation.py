@@ -112,6 +112,16 @@ def test_equal_scores_are_not_better(client, db):
     assert alternatives(client, target)["alternatives"] == []
 
 
+def test_a_point_or_two_higher_is_not_more_accessible(client, db):
+    target = place(db, "Target")
+    assess(db, target, 50)
+    assess(db, place(db, "Barely", km=1), 52.9)          # within the noise of the evidence
+    assess(db, place(db, "Clearly", km=2), 54)
+    body = alternatives(client, target)
+    assert [a["name"] for a in body["alternatives"]] == ["Clearly"]
+    assert body["alternatives"][0]["reasons"][0] == "scores +4 points higher (54 vs 50)"
+
+
 def test_ties_break_on_confidence_then_distance(client, db):
     target = place(db, "Target")
     assess(db, target, 10)

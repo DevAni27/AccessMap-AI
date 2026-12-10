@@ -3,11 +3,12 @@
 import re
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.features import DEFAULT_PROFILE, PROFILES
 from app.schemas import AlternativesResponse, AssessmentResponse, AssessRequest, DiscoveryResponse, PlaceSummary
 from app.services import assessment as assessment_service
 from app.services import recommendation
@@ -87,11 +88,12 @@ def get_alternatives(
     radius_km: float = Query(recommendation.DEFAULT_RADIUS_KM, gt=0, le=recommendation.MAX_RADIUS_KM),
     limit: int = Query(3, ge=1, le=10),
     better_only: bool = True,
+    profile: str | None = Query(None, description="Rank for a mobility profile: wheelchair, walker or stroller"),
     db: Session = Depends(get_db),
 ):
     """Nearby places of the same category that are more accessible (by their
     stored assessments), best first, each with the reasons it is suggested."""
-    return recommendation.find_alternatives(db, location_id, radius_km, limit, better_only)
+    return recommendation.find_alternatives(db, location_id, radius_km, limit, better_only, profile=profile)
 
 
 @router.post("/locations/{location_id}/discover", response_model=DiscoveryResponse)
@@ -108,7 +110,16 @@ def discover_alternatives(
 
 
 @router.get("/places", response_model=list[PlaceSummary])
-def list_places(category: str | None = None, db: Session = Depends(get_db)):
+def list_places(category: str | None = None, profile: str | None = None, db: Session = Depends(get_db)):
     """Every stored place with the headline numbers of its latest assessment
-    (best first; unassessed places last). For maps and lists."""
-    return recommendation.list_places(db, category)
+    (best first for `profile`, default wheelchair; unassessed places last). For maps and lists."""
+    if profile is not None and profile not in PROFILES:
+        raise HTTPException(422, f"Unknown profile {profile!r}; choose from: {', '.join(PROFILES)}")
+    return recommendation.list_places(db, category, profile)
+
+
+@router.get("/profiles")
+def list_profiles():
+    """The mobility profiles a score can be computed for, with their category weights."""
+    return [{"key": p.key, "label": p.label, "description": p.description, "weights": p.weights,
+             "default": p.key == DEFAULT_PROFILE} for p in PROFILES.values()]

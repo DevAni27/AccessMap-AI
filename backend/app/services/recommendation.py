@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.agents import place_discovery
 from app.agents.contracts import LocationResolutionOutput
-from app.features import FEATURES, SCORING_CATEGORIES
+from app.features import DEFAULT_PROFILE, FEATURES, PROFILES, SCORING_CATEGORIES
 from app.models import Assessment, Location
 from app.schemas import Alternative, AlternativesResponse, DiscoveryResponse, PlaceSummary
 from app.services.errors import ServiceError
@@ -38,6 +38,7 @@ from app.services.location_store import get_location, store_resolved
 DEFAULT_RADIUS_KM = 10.0
 MAX_RADIUS_KM = 50.0
 CATEGORY_GAP = 10.0        # points a category must be better by to be mentioned as a reason
+MIN_GAIN = 3.0             # an alternative must score at least this much higher to count as "more accessible"
 MAX_REASONS = 4
 
 
@@ -75,22 +76,24 @@ def summarize(location: Location, assessment: Assessment | None) -> PlaceSummary
     )
 
 
-def list_places(db: Session, category: str | None = None) -> list[PlaceSummary]:
+def list_places(db: Session, category: str | None = None, profile: str | None = None) -> list[PlaceSummary]:
     q = db.query(Location)
     if category:
         q = q.filter(Location.category == category)
     locations = q.all()
     latest = latest_assessments(db, [l.id for l in locations])
     places = [summarize(l, latest.get(l.id)) for l in locations]
-    places.sort(key=lambda p: (p.overall_score is None, -(p.overall_score or 0), p.name.lower()))
+    places.sort(key=lambda p: (p.overall_score is None, -(p.score_for(profile) or 0), p.name.lower()))
     return places
 
 
-def reasons_for(alt: PlaceSummary, target: PlaceSummary, distance_km: float) -> list[str]:
+def reasons_for(alt: PlaceSummary, target: PlaceSummary, distance_km: float, profile: str | None = None) -> list[str]:
     reasons: list[str] = []
-    if target.overall_score is not None and alt.overall_score is not None:
-        reasons.append(f"scores {alt.overall_score - target.overall_score:+.0f} points higher "
-                       f"({alt.overall_score:.0f} vs {target.overall_score:.0f})")
+    a, t = alt.score_for(profile), target.score_for(profile)
+    if a is not None and t is not None:
+        who = f" for the {PROFILES[profile].label.lower()} profile" if profile and profile != DEFAULT_PROFILE else ""
+        gain = round(a - t)
+        reasons.append(f"scores {gain:+d} point{'' if abs(gain) == 1 else 's'} higher{who} ({a:.0f} vs {t:.0f})")
     new_features = [f for f in alt.verified_features if f not in target.verified_features and f in FEATURES]
     if new_features:
         names = [FEATURES[f].label.lower() for f in new_features]
@@ -108,9 +111,14 @@ def reasons_for(alt: PlaceSummary, target: PlaceSummary, distance_km: float) -> 
 
 
 def find_alternatives(db: Session, location_id: str, radius_km: float = DEFAULT_RADIUS_KM,
-                      limit: int = 3, better_only: bool = True, target: PlaceSummary | None = None) -> AlternativesResponse:
+                      limit: int = 3, better_only: bool = True, target: PlaceSummary | None = None,
+                      profile: str | None = None) -> AlternativesResponse:
     """target: the place's numbers to compare against; default = its latest
-    stored assessment (the orchestrator passes the one it is making now)."""
+    stored assessment (the orchestrator passes the one it is making now).
+    profile: compare and rank by that mobility profile's score (default:
+    the wheelchair score, i.e. overall_score)."""
+    if profile is not None and profile not in PROFILES:
+        raise ServiceError(422, f"Unknown profile {profile!r}; choose from: {', '.join(PROFILES)}")
     target_location = get_location(db, location_id)
     radius_km = min(max(radius_km, 0.1), MAX_RADIUS_KM)
     if target is None:
@@ -135,14 +143,15 @@ def find_alternatives(db: Session, location_id: str, radius_km: float = DEFAULT_
         summary = summarize(loc, latest.get(loc.id))
         if summary.overall_score is None or summary.evidence_level in (None, "insufficient"):
             continue
-        diff = (summary.overall_score - target.overall_score) if target.overall_score is not None else None
-        if better_only and diff is not None and diff <= 0:
+        mine, theirs = summary.score_for(profile), target.score_for(profile)
+        diff = round(mine - theirs, 1) if theirs is not None else None
+        if better_only and diff is not None and diff < MIN_GAIN:
             continue
         km = round(metres / 1000, 2)
         candidates.append(Alternative(**summary.model_dump(), distance_km=km, score_difference=diff,
-                                      reasons=reasons_for(summary, target, km)))
+                                      reasons=reasons_for(summary, target, km, profile)))
 
-    candidates.sort(key=lambda a: (-a.overall_score, -(a.confidence_score or 0), a.distance_km))
+    candidates.sort(key=lambda a: (-a.score_for(profile), -(a.confidence_score or 0), a.distance_km))
     alternatives = candidates[:max(limit, 0)]
 
     note = None

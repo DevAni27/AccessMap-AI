@@ -130,6 +130,22 @@ def build_pdf(report: AssessmentReport, alternatives: list[PlaceSummary] | None 
                            ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
     story.append(t)
 
+    # the same evidence, weighted for different mobility needs
+    if s.profiles and b != "none":
+        cells = []
+        for p in s.profiles:
+            pb = band(p.score, p.evidence_level)
+            value = "—" if pb == "none" else f"{p.score:.0f}"
+            cells.append(Paragraph(f"{e(p.label)}<br/><font size='14' color='{BAND[pb].hexval()}'><b>{value}</b></font>"
+                                   f"<font color='{MUTED.hexval()}'> / 100</font>", ParagraphStyle("p", parent=centre, leading=18)))
+        pt = Table([cells], colWidths=[170 * mm / len(cells)] * len(cells))
+        pt.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.4, LINE), ("INNERGRID", (0, 0), (-1, -1), 0.4, LINE),
+                                ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]))
+        story.append(Spacer(1, 6))
+        story.append(Paragraph("The same evidence weighted for different mobility needs (personal profiles):", small))
+        story.append(Spacer(1, 3))
+        story.append(pt)
+
     # categories
     story.append(Paragraph("Category scores", h2))
     rows = [[Paragraph("<b>Category</b>", small), Paragraph("<b>Weight</b>", small), Paragraph("<b>Score</b>", small),

@@ -108,6 +108,7 @@ def test_tracking_parameters_are_dropped_before_the_thumbnail_rewrite():
     assert ia.canonical_url(tracked) == COMMONS
     assert ia.thumbnail_url(tracked) == THUMB
     assert ia.canonical_url("https://x/a.jpg#frag") == "https://x/a.jpg"
+    assert ia.canonical_url("https://cdn.example/img?id=5&w=800#f") == "https://cdn.example/img?id=5&w=800"
 
 
 def test_tracked_urls_are_downloaded_as_thumbnails_and_reported_clean(fakes):

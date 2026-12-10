@@ -81,6 +81,15 @@ h1, h2, h3 { color: var(--ink); letter-spacing: -0.02em; }
               padding: 10px 12px; font-size: .84rem; }
 .flow .step b { display: block; color: var(--brand); margin-bottom: 3px; }
 
+.cmp { width: 100%; border-collapse: collapse; font-size: .9rem; table-layout: fixed; }
+.cmp th:first-child { width: 30%; }
+.cmp th, .cmp td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: center; }
+.cmp th:first-child, .cmp td:first-child { text-align: left; color: var(--ink); }
+.cmp thead th { background: #f1f5f9; font-weight: 700; }
+.cmp td.best { background: #ecfdf5; font-weight: 700; }
+.cmp .mini { height: 8px; background: #f1f5f9; border-radius: 999px; overflow: hidden; margin-top: 4px; }
+.cmp .mini > div { height: 100%; border-radius: 999px; }
+
 section[data-testid="stSidebar"] .stButton button { justify-content: flex-start; text-align: left;
         border-radius: 10px; font-size: .88rem; }
 .stTabs [data-baseweb="tab"] { font-weight: 600; }
@@ -119,6 +128,14 @@ def model_facts():
         return call("GET", "/about/models")
     except BackendError:
         return {}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def profile_list():
+    try:
+        return call("GET", "/profiles")
+    except BackendError:
+        return [{"key": "wheelchair", "label": "Wheelchair user", "description": "", "weights": {}, "default": True}]
 
 
 def latest_assessment(location_id: str):
@@ -185,6 +202,27 @@ def gauge(score: float, level: str, confidence: float) -> str:
 <div class="muted">confidence {confidence:.0f}%</div></div>"""
 
 
+PROFILE_ICONS = {"wheelchair": "♿", "walker": "🧓", "stroller": "👶"}
+
+
+def for_profile(entity: dict, profile: str | None = None) -> tuple[float | None, float | None, str]:
+    """(score, confidence, evidence level) of a scoring dict or place summary for a profile."""
+    profile = profile or st.session_state.get("profile", "wheelchair")
+    for p in entity.get("profiles") or []:
+        if p["profile"] == profile:
+            return p["score"], p["confidence"], p["evidence_level"]
+    return entity.get("overall_score"), entity.get("confidence_score"), entity.get("evidence_level") or "insufficient"
+
+
+def profile_value(p: dict) -> str:
+    return "—" if p["evidence_level"] == "insufficient" else f"{p['score']:.0f}"
+
+
+def score_text(entity: dict) -> str:
+    score, _, level = for_profile(entity)
+    return "—" if score is None or level == "insufficient" else f"{score:.0f}"
+
+
 def chip(text: str, kind: str = "none") -> str:
     return f"<span class='chip {kind}'>{esc(text)}</span>"
 
@@ -194,11 +232,24 @@ ss = st.session_state
 ss.setdefault("location_id", None)
 ss.setdefault("report", None)
 ss.setdefault("places_token", 0)
+ss.setdefault("profile", "wheelchair")
+ss.setdefault("page", "place")          # "place" | "compare"
+ss.setdefault("compare", [])            # location ids picked for the compare view
 
 
 def select(location_id: str | None):
     ss.location_id = location_id
     ss.report = None
+    ss.page = "place"
+
+
+def open_compare(ids: list[str], replace: bool = False):
+    """Go to the compare page with these places added (at most 3, newest kept)."""
+    chosen = [] if replace else [i for i in ss.compare if i not in ids]
+    ss.compare = (chosen + ids)[-3:]
+    ss.compare_dirty = True
+    ss.page = "compare"
+    st.rerun()
 
 
 def assess(query: str, refresh: bool = False):
@@ -222,12 +273,24 @@ except BackendError as e:
     st.error(str(e))
     st.stop()
 assessed = [p for p in all_places if p["overall_score"] is not None]
+PROFILES = {p["key"]: p for p in profile_list()}
+if ss.profile not in PROFILES:
+    ss.profile = next(iter(PROFILES))
 
 with st.sidebar:
     st.markdown("### ♿ AccessMap AI")
-    if st.button("← Home", use_container_width=True):
+    st.selectbox("Score for", list(PROFILES), key="profile",
+                 format_func=lambda k: f"{PROFILE_ICONS.get(k, '•')} {PROFILES[k]['label']}",
+                 help="Personal accessibility profile: the same evidence, weighted for what matters to you.")
+    if PROFILES[ss.profile].get("description"):
+        st.caption(PROFILES[ss.profile]["description"])
+    assessed.sort(key=lambda p: (-(for_profile(p)[0] or 0), p["name"].lower()))
+    n1, n2 = st.columns(2)
+    if n1.button("← Home", use_container_width=True):
         select(None)
         st.rerun()
+    if n2.button("⚖ Compare", use_container_width=True, type="primary" if ss.page == "compare" else "secondary"):
+        open_compare([ss.location_id] if ss.location_id else [])
     categories = sorted({p["category"] for p in assessed})
     chosen = st.selectbox("Assessed places", ["All categories"] + categories,
                           format_func=lambda c: c if c == "All categories" else
@@ -235,21 +298,22 @@ with st.sidebar:
     for p in assessed:
         if chosen != "All categories" and p["category"] != chosen:
             continue
-        level = p.get("evidence_level") or "insufficient"
-        score = "—" if level == "insufficient" else f"{p['overall_score']:.0f}"
-        dot = {"good": "🟢", "mid": "🟠", "bad": "🔴", "none": "⚪"}[band(p["overall_score"], level)]
+        value, _, level = for_profile(p)
+        score = score_text(p)
+        dot = {"good": "🟢", "mid": "🟠", "bad": "🔴", "none": "⚪"}[band(value, level)]
         if st.button(f"{dot} {score} · {p['name']}", key=f"pick_{p['location_id']}", use_container_width=True,
-                     type="primary" if p["location_id"] == ss.location_id else "secondary",
+                     type="primary" if p["location_id"] == ss.location_id and ss.page == "place" else "secondary",
                      help=f"{p['category'].replace('_', ' ')} · {level} evidence"):
             select(p["location_id"])
             st.rerun()
 
 
 # ── header + search (every page) ───────────────────────────────────────
-if ss.location_id is None:
+if ss.location_id is None and ss.page != "compare":
     st.markdown("""<div class="hero"><h1>♿ AccessMap AI</h1>
-<p>Evidence-based wheelchair accessibility for places in Pune: map data, web text and photos read by our own
-models, checked against India's national accessibility guidelines, with more accessible places nearby.</p></div>""",
+<p>Evidence-based accessibility for places in Pune — for wheelchair users, elderly visitors and parents with
+strollers: map data, web text and photos read by our own models, checked against India's national accessibility
+guidelines, with more accessible places nearby.</p></div>""",
                 unsafe_allow_html=True)
 else:                                   # compact header on a place's page
     st.markdown("""<div class="hero" style="padding:12px 22px"><h1 style="font-size:1.35rem">♿ AccessMap AI</h1></div>""",
@@ -269,7 +333,7 @@ def home():
     a, b, c = st.columns(3)
     for col, (title, text) in zip((a, b, c), [
         ("1 · Evidence", "OpenStreetMap tags, Google results, the pages behind them, the official website and "
-                         "photos of the place."),
+                         "photos of the place from Commons, the website and image search."),
         ("2 · Our models", "A fine-tuned DeBERTa text model reads every sentence; YOLOv8 + CLIP look at the photos. "
                            "No LLM anywhere."),
         ("3 · Guidelines & alternatives", "Every finding is tied to a clause of the Harmonised Guidelines 2021, "
@@ -283,8 +347,8 @@ def home():
         return
     st.markdown("#### Assessed places")
     points = [{"name": p["name"], "lat": p["latitude"], "lon": p["longitude"],
-               "score": "—" if (p.get("evidence_level") or "insufficient") == "insufficient" else f"{p['overall_score']:.0f}",
-               "colour": [int(BAND_COLOUR[band(p['overall_score'], p.get('evidence_level'))][i:i + 2], 16)
+               "score": score_text(p),
+               "colour": [int(BAND_COLOUR[band(for_profile(p)[0], for_profile(p)[2])][i:i + 2], 16)
                           for i in (1, 3, 5)]} for p in assessed]
     layer = pdk.Layer("ScatterplotLayer", data=points, get_position="[lon, lat]", get_fill_color="colour",
                       get_radius=180, radius_min_pixels=6, pickable=True, opacity=0.85)
@@ -296,14 +360,14 @@ def home():
 
     best = [p for p in assessed if p.get("evidence_level") not in (None, "insufficient")][:6]
     if best:
-        st.markdown("#### Best documented")
+        st.markdown(f"#### Best documented — for {PROFILES[ss.profile]['label'].lower()}")
         cols = st.columns(3)
         for i, p in enumerate(best):
             with cols[i % 3]:
                 st.markdown(f"<div class='card'><div class='muted'>{CATEGORY_ICONS.get(p['category'], '📍')} "
                             f"{esc(p['category'].replace('_', ' '))}</div><b>{esc(p['name'])}</b>"
-                            f"<div style='font-size:1.6rem;font-weight:800;color:{BAND_COLOUR[band(p['overall_score'])]}'>"
-                            f"{p['overall_score']:.0f}</div><div class='muted'>{esc(p['evidence_level'])} evidence"
+                            f"<div style='font-size:1.6rem;font-weight:800;color:{BAND_COLOUR[band(for_profile(p)[0])]}'>"
+                            f"{for_profile(p)[0]:.0f}</div><div class='muted'>{esc(p['evidence_level'])} evidence"
                             f"</div></div>", unsafe_allow_html=True)
                 if st.button("Open", key=f"home_{p['location_id']}", use_container_width=True):
                     select(p["location_id"])
@@ -348,8 +412,15 @@ def header(report):
             col.markdown(f"<div class='stat'><div class='v'>{v}</div><div class='l'>{label}</div></div>",
                          unsafe_allow_html=True)
     with right:
-        st.markdown(gauge(s["overall_score"], level, s["confidence_score"]), unsafe_allow_html=True)
+        score, confidence, plevel = for_profile(s)
+        st.markdown(gauge(score, plevel, confidence), unsafe_allow_html=True)
+        others = " · ".join(f"<span title='{esc(p['label'])}'>{PROFILE_ICONS.get(p['profile'], '•')} "
+                            f"<b>{profile_value(p)}</b></span>" for p in s.get("profiles") or [])
+        st.markdown(f"<div style='text-align:center;margin:-4px 0 8px' class='muted'>for "
+                    f"{esc(PROFILES[ss.profile]['label'].lower())}<br>{others}</div>", unsafe_allow_html=True)
         st.link_button("⬇ PDF report", f"{API}/locations/{loc['location_id']}/report.pdf", use_container_width=True)
+        if st.button("⚖ Compare with others", use_container_width=True, key="to_compare"):
+            open_compare([loc["location_id"]])
 
     rec = report.get("recommendation") or {}
     if rec.get("triggered"):
@@ -381,19 +452,23 @@ def header(report):
 
 def overview_tab(report):
     s = report["scoring"]
+    weights = PROFILES[ss.profile].get("weights") or {}
     rows = []
     for c in s["category_scores"]:
         b = band(c["score"]) if c["assessed"] else "none"
         fill = BAND_COLOUR[b]
-        note = f"{c['weight']:.0%} of the score" + ("" if c["assessed"] else " · no evidence (neutral 50)")
+        w = weights.get(c["category"], c["weight"])
+        note = (f"{w:.0%} of the score" if w else "not counted for this profile") + \
+               ("" if c["assessed"] else " · no evidence (neutral 50)")
         rows.append(f"<div class='bar-row'><div class='bar-label'>{esc(c['label'] or c['category'])}"
                     f"<small>{note}</small></div><div class='bar'><div style='width:{c['score']:.0f}%;"
                     f"background:{fill};{'opacity:.45' if not c['assessed'] else ''}'></div></div>"
                     f"<div class='bar-val'>{c['score']:.0f}</div></div>")
     st.markdown("<div class='card'>" + "".join(rows) + "</div>", unsafe_allow_html=True)
     st.caption("Each category is scored 0–100 from all evidence combined (sources weighted by reliability and "
-               "the models' confidence); the overall score is the weighted sum. A category with no evidence stays at "
-               "a neutral 50 — missing evidence is never counted as inaccessible.")
+               "the models' confidence); the overall score is the weighted sum, with weights set by the chosen "
+               "profile (sidebar). A category with no evidence stays at a neutral 50 — missing evidence is never "
+               "counted as inaccessible.")
 
 
 STATUS = {
@@ -497,7 +572,7 @@ def with_boxes(data: bytes, detections: list[dict]):
 def photos_tab(report):
     photos = report.get("photos") or []
     if not photos:
-        st.info("No usable photos of this place were found (Wikimedia Commons, official website).")
+        st.info("No usable photos of this place were found (Wikimedia Commons, official website, web image search).")
         return
     kept = [p for p in photos if p["kept"]]
     rejected = [p for p in photos if not p["kept"]]
@@ -518,7 +593,9 @@ def photos_tab(report):
         with st.expander(f"Rejected photos ({len(rejected)})"):
             for p in rejected:
                 st.markdown(f"- {esc(p['reason'])} — [{esc(p['url'].rsplit('/', 1)[-1][:60])}]({p['url']})")
-    st.caption("Photos: Wikimedia Commons (various authors, free licences) and the place's official website.")
+    st.caption("Photos: Wikimedia Commons (various authors, free licences), the place's official website, and web "
+               "image search results whose page names the place in Pune. Photos stay with their owners: we link to "
+               "them and analyse them, but never keep a copy.")
 
 
 def guidelines_tab(report):
@@ -542,7 +619,8 @@ def nearby_tab(report):
     loc = report["location"]
     radius = st.select_slider("Search radius", options=[2, 5, 10, 20, 30], value=10, format_func=lambda v: f"{v} km")
     try:
-        data = call("GET", f"/locations/{loc['location_id']}/alternatives", params={"radius_km": radius, "limit": 5})
+        data = call("GET", f"/locations/{loc['location_id']}/alternatives",
+                    params={"radius_km": radius, "limit": 5, "profile": ss.profile})
     except BackendError as e:
         st.error(str(e))
         return
@@ -550,15 +628,16 @@ def nearby_tab(report):
     if not alts:
         try:
             alts = call("GET", f"/locations/{loc['location_id']}/alternatives",
-                        params={"radius_km": radius, "limit": 5, "better_only": "false"})["alternatives"]
+                        params={"radius_km": radius, "limit": 5, "better_only": "false",
+                                "profile": ss.profile})["alternatives"]
         except BackendError:
             alts = []
         heading = "Other assessed places of this kind nearby (not more accessible by our evidence)"
 
     points = [{"name": loc["name"], "lat": loc["latitude"], "lon": loc["longitude"],
-               "score": f"{report['scoring']['overall_score']:.0f}", "colour": [220, 38, 38], "r": 150}]
+               "score": score_text(report["scoring"]), "colour": [220, 38, 38], "r": 150}]
     points += [{"name": a["name"], "lat": a["latitude"], "lon": a["longitude"],
-                "score": f"{a['overall_score']:.0f}", "colour": [15, 118, 110], "r": 120} for a in alts]
+                "score": score_text(a), "colour": [15, 118, 110], "r": 120} for a in alts]
     layer = pdk.Layer("ScatterplotLayer", data=points, get_position="[lon, lat]", get_fill_color="colour",
                       get_radius="r", radius_min_pixels=7, pickable=True)
     st.pydeck_chart(pdk.Deck(layers=[layer], map_provider="carto", map_style="light",
@@ -577,12 +656,14 @@ def nearby_tab(report):
         reasons = "".join(f"<div class='ev'>• {esc(r)}</div>" for r in a["reasons"])
         c1, c2 = st.columns([5, 1])
         c1.markdown(f"<div class='card'><b>{esc(a['name'])}</b> "
-                    f"<span style='font-weight:800;color:{BAND_COLOUR[band(a['overall_score'], a.get('evidence_level'))]}'>"
-                    f"{a['overall_score']:.0f}</span> {delta}<div class='muted'>{esc(a.get('address') or '')}</div>"
+                    f"<span style='font-weight:800;color:{BAND_COLOUR[band(for_profile(a)[0], for_profile(a)[2])]}'>"
+                    f"{score_text(a)}</span> {delta}<div class='muted'>{esc(a.get('address') or '')}</div>"
                     f"{reasons}</div>", unsafe_allow_html=True)
         if c2.button("Open", key=f"open_{a['location_id']}", use_container_width=True):
             select(a["location_id"])
             st.rerun()
+        if c2.button("⚖ Compare", key=f"cmp_{a['location_id']}", use_container_width=True):
+            open_compare([loc["location_id"], a["location_id"]], replace=True)
 
     with st.container(border=True):
         st.markdown(f"**Find more places nearby** <span class='muted'>— the discovery agent looks up every "
@@ -630,7 +711,7 @@ def how_tab(report):
     st.markdown("#### The agents")
     st.markdown("""<div class="flow">
 <div class="step"><b>1 · Location</b>OpenStreetMap / Nominatim, pinned OSM object</div>
-<div class="step"><b>2 · Evidence</b>OSM tags, Google results (Serper), result pages, official website, Commons photos</div>
+<div class="step"><b>2 · Evidence</b>OSM tags, Google results (Serper), result pages, official website; photos from Commons, the website and image search</div>
 <div class="step"><b>3 · Text model</b>DeBERTa-v3 NLI fine-tuned on Pune sentences: is it about this place? which features?</div>
 <div class="step"><b>4 · Photo model</b>OpenCV checks → CLIP scene filter → YOLOv8 fine-tuned (8 classes)</div>
 <div class="step"><b>5 · Fusion & score</b>source-weighted probabilities, 7 weighted categories, confidence</div>
@@ -686,7 +767,158 @@ def how_tab(report):
     st.caption(f"Assessed {stamp} UTC · pipeline {report.get('pipeline_version') or '-'} · no LLM is used anywhere.")
 
 
+
+# ── compare page ────────────────────────────────────────────────────────
+FEATURE_CELL = {
+    ("benefit", "detected"): ("✅", "yes"), ("benefit", "not_detected"): ("❌", "missing"),
+    ("barrier", "detected"): ("⛔", "present"), ("barrier", "not_detected"): ("✅", "none"),
+}
+
+
+def feature_cell(f: dict) -> str:
+    if f["status"] == "not_verified":
+        return "<span class='muted'>· unknown</span>"
+    if f["status"] == "uncertain":
+        return "⚠️ conflicting"
+    icon, word = FEATURE_CELL.get((f["polarity"], f["status"]), ("?", f["status"]))
+    return f"{icon} {word}"
+
+
+def distance_km(a: dict, b: dict) -> float:
+    from math import asin, cos, radians, sin, sqrt
+    la1, lo1, la2, lo2 = map(radians, (a["latitude"], a["longitude"], b["latitude"], b["longitude"]))
+    h = sin((la2 - la1) / 2) ** 2 + cos(la1) * cos(la2) * sin((lo2 - lo1) / 2) ** 2
+    return 6371 * 2 * asin(sqrt(h))
+
+
+def compare_page():
+    st.markdown("## ⚖ Compare places")
+    names = {p["location_id"]: p["name"] for p in assessed}
+    if ss.pop("compare_dirty", False) or "compare_pick" not in ss:
+        ss.compare_pick = [i for i in ss.compare if i in names]
+    picked = st.multiselect("Places to compare (2 or 3)", list(names), max_selections=3, key="compare_pick",
+                            format_func=names.get, placeholder="Pick assessed places")
+    ss.compare = picked
+    if len(picked) < 2:
+        st.info("Pick two or three assessed places — or open a place and press “Compare with others”.")
+        return
+    try:
+        reports = [latest_assessment(i) for i in picked]
+    except BackendError as e:
+        st.error(str(e))
+        return
+    reports = [r for r in reports if r]
+    profile = PROFILES[ss.profile]
+    who = profile["label"].lower()
+
+    scored = [(for_profile(r["scoring"]), r) for r in reports]
+    ranked = sorted([x for x in scored if x[0][2] != "insufficient"], key=lambda x: -x[0][0])
+    best_id = ranked[0][1]["location"]["location_id"] if ranked else None
+
+    # verdict, by template
+    if ranked:
+        (top_score, _, _), top = ranked[0]
+        rest = ", ".join(f"{esc(r['location']['name'])} {sc[0]:.0f}" for sc, r in ranked[1:])
+        lines = [f"For the <b>{esc(who)}</b> profile, <b>{esc(top['location']['name'])}</b> scores highest "
+                 f"(<b>{top_score:.0f}</b>{' vs ' + rest if rest else ''})."]
+        if len(ranked) > 1:
+            runner = ranked[1][1]
+            mine = {c["category"]: c for c in top["scoring"]["category_scores"]}
+            gains = []
+            for c in runner["scoring"]["category_scores"]:
+                m = mine.get(c["category"])
+                w = (profile.get("weights") or {}).get(c["category"], c["weight"])
+                if m and m["assessed"] and c["assessed"] and w and m["score"] - c["score"] >= 10:
+                    gains.append((w * (m["score"] - c["score"]), f"{(m['label'] or m['category']).lower()} "
+                                                                 f"({m['score']:.0f} vs {c['score']:.0f})"))
+            if gains:
+                lines.append("It is better at " + ", ".join(g for _, g in sorted(gains, reverse=True)[:3]) +
+                             f" than {esc(runner['location']['name'])}.")
+            theirs = {c["category"]: c for c in runner["scoring"]["category_scores"]}
+            losses = []
+            for c in top["scoring"]["category_scores"]:
+                t = theirs.get(c["category"])
+                w = (profile.get("weights") or {}).get(c["category"], c["weight"])
+                if t and t["assessed"] and c["assessed"] and w and t["score"] - c["score"] >= 5:
+                    losses.append((w * (t["score"] - c["score"]),
+                                   f"{(t['label'] or t['category']).lower()} ({t['score']:.0f} vs {c['score']:.0f})"))
+            if losses:
+                lines.append(f"{esc(runner['location']['name'])} is better at "
+                             + ", ".join(g for _, g in sorted(losses, reverse=True)[:2]) + ".")
+        unknown = [r["location"]["name"] for sc, r in scored if sc[2] == "insufficient"]
+        if unknown:
+            lines.append("Not enough evidence to score: " + ", ".join(esc(u) for u in unknown) + ".")
+        if len(reports) == 2:
+            lines.append(f"They are {distance_km(reports[0]['location'], reports[1]['location']):.1f} km apart.")
+        st.markdown("<div class='card' style='border-left:4px solid #0f766e'>🧭 " + " ".join(lines) + "</div>",
+                    unsafe_allow_html=True)
+
+    # headline cards
+    cols = st.columns(len(reports))
+    for col, ((score, conf, level), r) in zip(cols, scored):
+        loc, s = r["location"], r["scoring"]
+        with col:
+            crown = (chip(f"🏆 best for {who}", "good") if loc["location_id"] == best_id and len(ranked) > 1
+                     else "<span class='chip' style='visibility:hidden'>-</span>")
+            st.markdown(f"<div class='card' style='text-align:center'><div class='muted'>"
+                        f"{CATEGORY_ICONS.get(loc['category'], '📍')} {esc(loc['category'].replace('_', ' '))}</div>"
+                        f"<b style='font-size:1.05rem'>{esc(loc['name'])}</b><div>{crown}</div>"
+                        f"{gauge(score, level, conf)}"
+                        f"<div class='muted' style='margin-top:4px'>"
+                        + " · ".join(f"{PROFILE_ICONS.get(p['profile'], '•')} {profile_value(p)}"
+                                     for p in s.get("profiles") or [])
+                        + f"</div><div style='margin-top:6px'>{chip(s['evidence_level'] + ' evidence', 'outline')}</div>"
+                        f"</div>", unsafe_allow_html=True)
+            if st.button("Open", key=f"cmp_open_{loc['location_id']}", use_container_width=True):
+                select(loc["location_id"])
+                st.rerun()
+
+    head = "".join(f"<th>{esc(r['location']['name'])}</th>" for r in reports)
+    cols_html = ("<colgroup><col style='width:30%'>"
+                 + f"<col style='width:{70 / len(reports):.1f}%'>" * len(reports) + "</colgroup>")
+
+    # categories
+    weights = profile.get("weights") or {}
+    rows = []
+    for i, c0 in enumerate(reports[0]["scoring"]["category_scores"]):
+        cats = [r["scoring"]["category_scores"][i] for r in reports]
+        top = max((c["score"] for c in cats if c["assessed"]), default=None)
+        cells = []
+        for c in cats:
+            colour = BAND_COLOUR[band(c["score"]) if c["assessed"] else "none"]
+            best = " class='best'" if c["assessed"] and c["score"] == top and sum(x["assessed"] for x in cats) > 1 else ""
+            value = f"{c['score']:.0f}" if c["assessed"] else "<span class='muted'>no evidence</span>"
+            cells.append(f"<td{best}>{value}<div class='mini'><div style='width:{c['score']:.0f}%;background:{colour};"
+                         f"{'opacity:.4' if not c['assessed'] else ''}'></div></div></td>")
+        w = weights.get(c0["category"], c0["weight"])
+        rows.append(f"<tr><td>{esc(c0['label'] or c0['category'])}<br><span class='muted'>"
+                    f"{f'{w:.0%} for this profile' if w else 'not counted for this profile'}</span></td>{''.join(cells)}</tr>")
+    st.markdown("#### Categories")
+    st.markdown(f"<div class='card'><table class='cmp' style='table-layout:fixed;width:100%'>{cols_html}"
+                f"<thead><tr><th>Category</th>{head}</tr></thead>"
+                f"<tbody>{''.join(rows)}</tbody></table></div>", unsafe_allow_html=True)
+
+    # features
+    feats = [{f["feature"]: f for f in r["scoring"].get("features", [])} for r in reports]
+    rows = []
+    for key in FEATURE_ORDER:
+        if not any(key in f for f in feats):
+            continue
+        label = next(f[key]["label"] for f in feats if key in f)
+        cells = "".join(f"<td>{feature_cell(f[key]) if key in f else '·'}</td>" for f in feats)
+        rows.append(f"<tr><td>{esc(label)}</td>{cells}</tr>")
+    st.markdown("#### Features")
+    st.markdown(f"<div class='card'><table class='cmp' style='table-layout:fixed;width:100%'>{cols_html}"
+                f"<thead><tr><th>Feature</th>{head}</tr></thead>"
+                f"<tbody>{''.join(rows)}</tbody></table></div>", unsafe_allow_html=True)
+    st.caption("✅ present (or barrier absent) · ❌ missing · ⛔ barrier present · ⚠️ sources disagree · "
+               "unknown = no evidence either way, never counted as absent. Switch the profile in the sidebar to "
+               "re-rank for a different visitor.")
+
 # ── page ────────────────────────────────────────────────────────────────
+if ss.page == "compare":
+    compare_page()
+    st.stop()
 if ss.location_id is None:
     home()
     st.stop()

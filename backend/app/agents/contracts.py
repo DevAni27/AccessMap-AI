@@ -18,7 +18,7 @@ IMPORTANT — embedding dimension lock-in:
 """
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ── Location Resolution Agent (Pranshu, Day 4-5) ──────────────────────────
@@ -229,6 +229,15 @@ class CategoryScore(BaseModel):
     assessed: bool = False          # False -> no evidence, score is a neutral placeholder
 
 
+class ProfileScore(BaseModel):
+    """The overall score re-weighted for one mobility profile (app.features.PROFILES)."""
+    profile: str
+    label: str = ""
+    score: float                    # 0-100
+    confidence: float               # 0-100
+    evidence_level: Literal["insufficient", "low", "moderate", "high"] = "insufficient"
+
+
 class ScoringOutput(BaseModel):
     location_id: str
     overall_score: float            # 0-100
@@ -241,3 +250,12 @@ class ScoringOutput(BaseModel):
     absent_features: list[str] = [] # benefit features the evidence says are missing
     unverified_features: list[str]  # no evidence, or evidence too weak / contradictory
     warnings: list[str] = []
+    profiles: list[ProfileScore] = []   # one per profile; filled from category_scores when missing
+
+    @model_validator(mode="after")
+    def _fill_profiles(self):
+        # Assessments stored before profiles existed get them on load.
+        if not self.profiles and self.category_scores:
+            from app.agents.scoring import profile_scores     # late: scoring imports this module
+            self.profiles = profile_scores(self.category_scores)
+        return self

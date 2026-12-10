@@ -677,3 +677,83 @@ def test_the_official_websites_photos_follow_the_commons_photos(monkeypatch):
     assert out.image_urls == ["https://mall.example/p0.jpg", "https://mall.example/p1.jpg"]
     assert out.source_status["images"].endswith("2 from the official website")
     assert we.fetch_web_evidence(make_input(), full_text=False).image_urls == []
+
+
+# ── photos from a web image search ───────────────────────────────────────
+
+def img(title, image="https://news.example/photos/entrance.jpg", page="https://news.example/pune/story", w=1200, h=800):
+    return {"title": title, "image": image, "url": page, "width": str(w), "height": str(h), "source": "news.example"}
+
+
+def search_photos(results, names=("Phoenix Marketcity",), allowed=lambda url: True):
+    queries = []
+    kept, dropped = we.search_photos(list(names), search=lambda q: queries.append(q) or results, allowed=allowed)
+    return kept, dropped, queries
+
+
+def test_image_search_keeps_only_photos_that_name_the_place_in_pune():
+    kept, dropped, queries = search_photos([
+        img("Phoenix Marketcity Pune entrance ramp", "https://a.example/1.jpg"),
+        img("Main gate of Phoenix Marketcity, Viman Nagar", "https://b.example/2.jpg",
+            page="https://b.example/pune-malls"),                           # Pune only in the address
+        img("Phoenix Marketcity Mumbai Kurla entrance", "https://c.example/3.jpg",
+            page="https://c.example/mumbai"),                               # the Mumbai mall
+        img("Phoenix Marketcity Bangalore", "https://d.example/pune/4.jpg"),  # another city named in the title
+        img("Hotels near Phoenix Marketcity Pune", "https://e.example/5.jpg"),  # another place nearby
+        img("Best malls in Pune", "https://f.example/6.jpg"),                 # does not name it
+        img("Phoenix Marketcity Pune", "https://g.example/7.jpg", page="https://g.example/x"),
+    ])
+    assert queries == ["Phoenix Marketcity Pune entrance"]
+    assert kept == ["https://a.example/1.jpg", "https://b.example/2.jpg", "https://g.example/7.jpg"]
+    assert dropped == {"not shown to be in Pune": 2, "title does not name the place": 2}
+
+
+def test_image_search_skips_forbidden_sites_logos_thumbnails_and_robots():
+    kept, dropped, _ = search_photos([
+        img("Phoenix Marketcity Pune", "https://b.zmtcdn.com/x.jpg", page="https://www.zomato.com/pune/phoenix"),
+        img("Phoenix Marketcity Pune", "https://media-cdn.tripadvisor.com/y.jpg"),
+        img("Phoenix Marketcity Pune logo", "https://a.example/logo-blue.png"),
+        img("Phoenix Marketcity Pune", "https://a.example/icon.svg"),
+        img("Phoenix Marketcity Pune", "https://a.example/small.jpg", w=150, h=150),
+        img("Phoenix Marketcity Pune", "https://private.example/z.jpg"),
+        img("Phoenix Marketcity Pune", "data:image/png;base64,xx"),
+    ], allowed=lambda url: "private" not in url)
+    assert kept == []
+    assert dropped == {"site does not allow automated access": 2, "logo, map or poster": 2, "too small": 1,
+                       "robots.txt": 1}
+
+
+def test_image_search_keeps_at_most_six_and_no_duplicates():
+    results = [img("Phoenix Marketcity Pune", f"https://a.example/{i % 8}.jpg") for i in range(20)]
+    kept, _, _ = search_photos(results)
+    assert len(kept) == we.MAX_SEARCH_PHOTOS == 6 and len(set(kept)) == 6
+
+
+def test_search_photos_follow_website_photos_up_to_the_image_agents_limit(monkeypatch):
+    from app.agents.website_evidence import Photo, WebsiteEvidence
+    monkeypatch.setattr(we, "_website_evidence", lambda tags, names: WebsiteEvidence(
+        website="https://mall.example/", found_via="osm", status="ok",
+        photos=[Photo(f"https://mall.example/p{i}.jpg", "entrance", "https://mall.example/") for i in range(2)]))
+    monkeypatch.setattr(we, "_lookup_object", lambda ref: None)
+    monkeypatch.setattr(we, "_ddgs_text", lambda q, n: [])
+    monkeypatch.setattr(we, "_commons_files_near", lambda *a, **k: [])
+    monkeypatch.setattr(we, "_search_commons_files", lambda *a, **k: [])
+    monkeypatch.setattr(we, "_image_allowed", lambda url: True)
+    monkeypatch.setattr(we, "_image_search", lambda q: [img("Ruby Hall Clinic Pune", f"https://n.example/{i}.jpg")
+                                                         for i in range(3)] + [img("Some other place Pune")])
+    out = we.fetch_web_evidence(make_input())
+    assert out.image_urls == ["https://mall.example/p0.jpg", "https://mall.example/p1.jpg",
+                              "https://n.example/0.jpg", "https://n.example/1.jpg", "https://n.example/2.jpg"]
+    assert out.source_status["image_search"] == "ok: 3 photos naming the place (dropped: 1 title does not name the place)"
+    assert "image_search" not in we.fetch_web_evidence(make_input(), full_text=False).source_status
+
+
+def test_a_failing_image_search_is_noted_not_fatal(monkeypatch):
+    monkeypatch.setattr(we, "_lookup_object", lambda ref: None)
+    monkeypatch.setattr(we, "_ddgs_text", lambda q, n: [])
+    monkeypatch.setattr(we, "_commons_files_near", lambda *a, **k: [])
+    monkeypatch.setattr(we, "_search_commons_files", lambda *a, **k: [])
+    monkeypatch.setattr(we, "_image_search", lambda q: (_ for _ in ()).throw(RuntimeError("quota")))
+    out = we.fetch_web_evidence(make_input())
+    assert out.source_status["image_search"] == "not searched: RuntimeError: quota"
+    assert out.image_urls == []

@@ -47,6 +47,18 @@ def test_a_pdf_is_produced_with_every_section(agents):
         assert part in text, part
 
 
+def test_the_pdf_shows_the_score_for_every_profile(agents):
+    pytest.importorskip("pypdf")
+    r = report(agents)
+    assert r.evidence.osm_tag_count >= 0 and r.scoring.evidence_level != "insufficient"
+    text = pdf_text(rp.build_pdf(r))
+    assert "different mobility needs" in text
+    for p in r.scoring.profiles:
+        assert p.label in text
+    r.scoring.evidence_level = "insufficient"            # no score -> no profile table either
+    assert "different mobility needs" not in pdf_text(rp.build_pdf(r))
+
+
 def test_the_report_endpoint_downloads_the_latest_assessment(client, db, monkeypatch, agents):
     from app.agents.contracts import WebEvidenceOutput
     from app.services import evidence as evidence_service, location_store

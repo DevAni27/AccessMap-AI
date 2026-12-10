@@ -30,6 +30,8 @@ What changed after the Phoenix / Ruby Hall investigation (Nov 2026):
 import math
 import re
 from dataclasses import dataclass
+from functools import lru_cache
+from urllib.parse import urlsplit
 
 import requests
 
@@ -487,11 +489,11 @@ def photos_by_name(files: list[CommonsFile], latitude: float | None, longitude: 
     return kept
 
 
-def _add_new(target: list[str], urls: list[str]) -> int:
-    """Append the urls not yet in `target` (up to MAX_IMAGES); how many were added."""
+def _add_new(target: list[str], urls: list[str], cap: int = MAX_IMAGES) -> int:
+    """Append the urls not yet in `target` (until it holds `cap`); how many were added."""
     added = 0
     for u in urls:
-        if len(target) >= MAX_IMAGES:
+        if len(target) >= cap:
             break
         if u not in target:
             target.append(u)
@@ -509,6 +511,92 @@ def _read_pages(urls: list[str], names: list[str]):
 def _website_evidence(tags: dict, names: list[str]):
     from app.agents.website_evidence import collect_website_evidence
     return collect_website_evidence(tags, names)
+
+
+# ── photos from a web image search ───────────────────────────────────────
+# Commons rarely has entrance or interior photos of a Pune place, and the
+# image agent can only judge what it sees. A web image search ("<name> Pune
+# entrance") finds the photos people post: hospital and mall galleries,
+# news reports, blogs. Wrong photos are worse than none, so a result is kept
+# only when the page title names the place (as a name of its own) and the
+# title or address says Pune and no other city (Phoenix Marketcity is also in
+# Mumbai, Bengaluru and Chennai). Sites whose terms forbid automated access
+# are skipped, and each image host's robots.txt is respected.
+MAX_TOTAL_IMAGES = 12           # what the image agent analyses per place
+MAX_SEARCH_PHOTOS = 6
+SEARCH_PHOTO_MIN_PX = 400       # smaller pictures are thumbnails and icons
+SEARCH_PHOTO_QUERY = "{name} Pune entrance"
+OTHER_CITIES = {
+    "mumbai", "bombay", "thane", "bengaluru", "bangalore", "chennai", "madras", "delhi", "noida", "gurgaon",
+    "gurugram", "hyderabad", "kolkata", "ahmedabad", "surat", "nagpur", "nashik", "aurangabad", "indore",
+    "lucknow", "jaipur", "kochi", "goa", "chandigarh", "bhopal", "vashi", "kurla", "whitefield", "dubai",
+}
+NOT_THE_PLACE_WORDS = {"near", "nearby", "opposite", "hotels", "flats", "apartments", "rent", "sale"}
+
+
+def _image_search(query: str) -> list[dict]:
+    from app.search import search_images
+    return search_images(query, max_results=20).results
+
+
+@lru_cache(maxsize=256)
+def _robots_for(root: str):
+    from app.agents.website_evidence import _robots
+    return _robots(root)
+
+
+def _image_allowed(url: str) -> bool:
+    from app.agents.website_evidence import ROBOTS_AGENT
+    parts = urlsplit(url)
+    rules = _robots_for(f"{parts.scheme}://{parts.netloc}/")
+    return rules is None or rules.can_fetch(ROBOTS_AGENT, url)
+
+
+def _pixels(value) -> int | None:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def search_photos(names: list[str], search=None, allowed=None) -> tuple[list[str], dict[str, int]]:
+    """Up to MAX_SEARCH_PHOTOS image urls from a web image search that
+    provably show this place, and why the others were dropped."""
+    from app.agents.page_evidence import is_snippet_only
+    search, allowed = search or _image_search, allowed or _image_allowed
+    kept: list[str] = []
+    dropped: dict[str, int] = {}
+
+    def drop(reason: str):
+        dropped[reason] = dropped.get(reason, 0) + 1
+
+    for r in search(SEARCH_PHOTO_QUERY.format(name=names[0])):
+        image, page, title = r.get("image") or "", r.get("url") or "", r.get("title") or ""
+        if urlsplit(image).netloc.endswith("wikimedia.org"):
+            image = image.split("?", 1)[0]          # same file as the Commons tier finds (no ?utm_source=)
+        if not image.startswith(("http://", "https://")) or image in kept:
+            continue
+        path_words = set(_words(urlsplit(image).path.rsplit("/", 1)[-1]))
+        title_words = set(_words(title))
+        where = title_words | set(_words(page)) | set(_words(urlsplit(image).path))
+        width, height = _pixels(r.get("width")), _pixels(r.get("height"))
+        if is_snippet_only(image) or is_snippet_only(page):
+            drop("site does not allow automated access")
+        elif urlsplit(image).path.lower().endswith((".svg", ".gif")) or (path_words | title_words) & IMAGE_NAME_BLOCKLIST:
+            drop("logo, map or poster")
+        elif (width and width < SEARCH_PHOTO_MIN_PX) or (height and height < SEARCH_PHOTO_MIN_PX):
+            drop("too small")
+        elif not names_this_place(title, names) or title_words & NOT_THE_PLACE_WORDS:
+            drop("title does not name the place")
+        elif not where & set(CITY_WORDS) or where & OTHER_CITIES:
+            drop("not shown to be in Pune")
+        elif not allowed(image):
+            drop("robots.txt")
+        else:
+            kept.append(image)
+            if len(kept) >= MAX_SEARCH_PHOTOS:
+                break
+    return kept, dropped
 
 
 def _supplementary(status: str) -> str:
@@ -625,10 +713,20 @@ def fetch_web_evidence(input: WebEvidenceInput, full_text: bool = True) -> WebEv
         status["images"] = f"unavailable: {type(e).__name__}: {e}"
 
     # The official website's photos come after the provable Commons ones
-    # (the image agent's scene filter drops banners, logos and people).
-    added = _add_new(image_urls, website_photos)
+    # (the image agent's scene filter drops banners, logos and people), then
+    # photos from a web image search that name the place.
+    added = _add_new(image_urls, website_photos, MAX_TOTAL_IMAGES)
     if added:
         status["images"] = status.get("images", "ok") + f"; {added} from the official website"
+    if full_text and len(image_urls) < MAX_TOTAL_IMAGES:
+        try:
+            found, dropped = search_photos(names)
+            added = _add_new(image_urls, found, MAX_TOTAL_IMAGES)
+            why = ", ".join(f"{n} {reason}" for reason, n in sorted(dropped.items(), key=lambda x: -x[1])[:3])
+            status["image_search"] = (f"ok: {added} photos naming the place" if added else
+                                      "ok: no photo naming the place") + (f" (dropped: {why})" if why else "")
+        except Exception as e:
+            status["image_search"] = f"not searched: {type(e).__name__}: {str(e)[:80]}"
 
     return WebEvidenceOutput(
         location_id=input.location_id,
