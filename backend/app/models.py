@@ -106,3 +106,20 @@ class GuidelineClause(Base):
     text = Column(String, nullable=False)
     embedding = Column(Vector(384), nullable=False)
     model = Column(String, nullable=False)       # which embedding model made the vector
+
+
+class Feedback(Base):
+    """
+    A visitor's report about one feature of a place, from the app's
+    "Report what you saw" form: the place HAS the feature (present) or
+    DOESN'T (absent). Reports become "user" observations, a separate
+    evidence source in scoring (scripts never delete them).
+    """
+    __tablename__ = "feedback"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    location_id = Column(String, ForeignKey("locations.id"), nullable=False, index=True)
+    feature = Column(String, nullable=False)           # a key of app.features.FEATURES
+    verdict = Column(String, nullable=False)           # "present" | "absent"
+    comment = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)

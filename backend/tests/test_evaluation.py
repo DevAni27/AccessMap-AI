@@ -94,9 +94,9 @@ def test_invalid_ratings_are_ignored():
 def test_load_ratings(tmp_path):
     p = tmp_path / "r.json"
     p.write_text(json.dumps({"places": {"a": {"overall_1to5": 4, "google_maps": {"accessible_entrance": True}}}}))
-    overall, reference = ev.load_ratings(p)
+    overall, reference = ev.load_ratings(p, sheet=None)
     assert overall == {"a": 4} and reference == {"a": {"accessible_entrance": True}}
-    assert ev.load_ratings(tmp_path / "missing.json") == ({}, {})
+    assert ev.load_ratings(tmp_path / "missing.json", sheet=None) == ({}, {})
 
 
 def test_shipped_ratings_template_covers_every_curated_place():
@@ -124,3 +124,42 @@ def test_collect_reads_the_preferred_assessment(db):
     (r,) = ev.collect(db, entries)
     assert (r.key, r.overall, r.level, r.categories_assessed, r.categories_total) == ("e1", 61, "low", 1, 2)
     assert r.feature_status == {"ramp": "detected"} and r.image_observations == 1 and r.explanations == 1
+
+
+def test_the_excel_sheet_is_read_with_y_n_and_blanks():
+    text = ("﻿key,name,category,google_entrance,google_parking,google_restroom,google_seating,google_lift,"
+            "overall_1to5,basis\n"
+            "ruby_hall,Ruby Hall,hospital,Y,yes,N,,,4,visited\n"
+            "lal_mahal,Lal Mahal,tourist_attraction,n,,,,,7,\n"
+            ",,,,,,,,,\n")
+    overall, reference = ev.read_sheet(text)
+    assert overall == {"ruby_hall": 4, "lal_mahal": None}                      # 7 is not a 1-5 rating
+    assert reference["ruby_hall"] == {"accessible_entrance": True, "accessible_parking_sign": True,
+                                      "accessible_toilet_sign": False, "accessible_seating": None,
+                                      "lift_or_elevator_sign": None}
+    assert reference["lal_mahal"]["accessible_entrance"] is False
+
+
+def test_the_sheet_wins_over_the_json_when_it_exists(tmp_path):
+    sheet = tmp_path / "r.csv"
+    sheet.write_text("key,overall_1to5\nruby_hall,5\n", encoding="utf-8")
+    overall, _ = ev.load_ratings(tmp_path / "missing.json", sheet)
+    assert overall == {"ruby_hall": 5}
+
+
+def test_shipped_sheet_lists_every_curated_place():
+    import csv
+    from app.services.seeding import load_entries
+    rows = list(csv.DictReader(ev.RATINGS_SHEET.read_text(encoding="utf-8-sig").splitlines()))
+    assert {r["key"] for r in rows} == {e.key for e in load_entries()}
+
+
+def test_recommendation_quality():
+    rows = [{"key": "a", "score": 40, "alternatives": [
+                {"score": 70, "distance_km": 2.0, "confidence": 40, "same_category": True},
+                {"score": 50, "distance_km": 4.0, "confidence": 20, "same_category": True}]},
+            {"key": "b", "score": 55, "alternatives": []}]
+    r = ev.recommendation_quality(rows)
+    assert (r["low_score_places"], r["places_with_an_alternative"], r["suggestions"]) == (2, 1, 2)
+    assert r["share_better"] == 1.0 and r["mean_gain"] == 20 and r["mean_distance_km"] == 3.0
+    assert ev.recommendation_quality([])["share_better"] is None

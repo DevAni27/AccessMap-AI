@@ -36,6 +36,11 @@ def _schema_is_current():
             "The evidence table lacks sentences. Run `python scripts/create_tables.py` first.",
             returncode=2,
         )
+    if not inspect(engine).has_table("feedback"):
+        pytest.exit(
+            "The feedback table is missing. Run `python scripts/create_tables.py` first.",
+            returncode=2,
+        )
     if not inspect(engine).has_table("guideline_clauses"):
         pytest.exit(
             "The guideline_clauses table is missing. Run `python scripts/create_tables.py` first.",
@@ -85,6 +90,17 @@ def _bm25_guideline_retriever(monkeypatch):
         monkeypatch.setattr(rag_verification, "_retriever", HybridRetriever(get_index()))
     except Exception:
         pass                                          # no corpus: tests that need it say so
+
+
+@pytest.fixture(autouse=True)
+def _no_real_place_discovery(monkeypatch):
+    """Tests never query OpenStreetMap: the discovery agent finds nothing
+    unless a test gives it places."""
+    from app.agents import place_discovery
+    monkeypatch.setattr(place_discovery, "_post", lambda url, query: {"elements": []})
+    monkeypatch.setattr(place_discovery, "_nominatim", lambda params: [])
+    from app.services import recommendation
+    monkeypatch.setattr(recommendation, "describe", lambda osm_ref: place_discovery.TargetInfo(None, None))
 
 
 @pytest.fixture

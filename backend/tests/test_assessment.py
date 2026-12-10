@@ -227,7 +227,7 @@ def test_sentences_reach_the_text_agent_and_are_counted(fakes):
     r = svc.run_pipeline(LOC, [], [], ["Lifts for visitors."], sentences=sent)
     assert fakes.text_input.sentences == sent and fakes.text_input.text_snippets == ["Lifts for visitors."]
     assert (r.evidence.snippet_count, r.evidence.sentence_count, r.evidence.sentences_read) == (1, 1, 2)
-    assert r.pipeline_version == svc.PIPELINE_VERSION
+    assert r.pipeline_version == svc.pipeline_version()
 
 
 # ── API ──────────────────────────────────────────────────────────────────

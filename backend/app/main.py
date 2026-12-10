@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.routers import assessments, locations
+from app.routers import about, assessments, locations
 from app.services.errors import ServiceError
 
 app = FastAPI(
@@ -23,6 +23,7 @@ app = FastAPI(
 
 app.include_router(locations.router)
 app.include_router(assessments.router)
+app.include_router(about.router)
 
 
 @app.exception_handler(ServiceError)

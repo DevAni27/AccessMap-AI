@@ -26,6 +26,7 @@ DATA = Path(__file__).resolve().parents[1] / "data" / "text_dataset"
 
 def main() -> int:
     labels = {}
+    sheets = []
     for split, strict in (("test", True), ("train", False)):
         # labelled_<split>.csv: the finished labels (a copy, so a sheet open in Excel is no problem)
         sheet = DATA / f"labelled_{split}.csv"
@@ -33,6 +34,10 @@ def main() -> int:
             sheet = DATA / f"label_sheet_{split}.csv"
         if not sheet.exists():
             sys.exit(f"No {sheet.name}: run scripts/build_text_dataset.py first.")
+        sheets.append((sheet, strict))
+    # round 2+: more TRAINING sentences (from places the discovery agent assessed)
+    sheets += [(p, False) for p in sorted(DATA.glob("labelled_train_round*.csv"))]
+    for sheet, strict in sheets:
         raw = sheet.read_bytes()
         try:
             text = raw.decode("utf-8-sig")
@@ -43,7 +48,10 @@ def main() -> int:
         except SheetError as e:
             sys.exit(f"{sheet.name} has problems, fix them and run again:\n{e}")
 
-    items = [json.loads(line) for line in (DATA / "sentences.jsonl").read_text(encoding="utf-8").splitlines() if line]
+    items = []
+    for name in ("sentences.jsonl", "sentences_round2.jsonl"):
+        if (DATA / name).exists():
+            items += [json.loads(line) for line in (DATA / name).read_text(encoding="utf-8").splitlines() if line]
     out, missing = [], 0
     for it in items:
         lab = labels.get(it["id"])

@@ -22,6 +22,7 @@ real alternatives, not only the seeded ones.
 """
 
 import uuid
+from functools import lru_cache
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -107,10 +108,13 @@ def reasons_for(alt: PlaceSummary, target: PlaceSummary, distance_km: float) -> 
 
 
 def find_alternatives(db: Session, location_id: str, radius_km: float = DEFAULT_RADIUS_KM,
-                      limit: int = 3, better_only: bool = True) -> AlternativesResponse:
+                      limit: int = 3, better_only: bool = True, target: PlaceSummary | None = None) -> AlternativesResponse:
+    """target: the place's numbers to compare against; default = its latest
+    stored assessment (the orchestrator passes the one it is making now)."""
     target_location = get_location(db, location_id)
     radius_km = min(max(radius_km, 0.1), MAX_RADIUS_KM)
-    target = summarize(target_location, latest_assessments(db, [location_id]).get(location_id))
+    if target is None:
+        target = summarize(target_location, latest_assessments(db, [location_id]).get(location_id))
 
     target_geom = select(Location.geom).where(Location.id == location_id).scalar_subquery()
     distance = func.ST_Distance(Location.geom, target_geom)
@@ -119,6 +123,11 @@ def find_alternatives(db: Session, location_id: str, radius_km: float = DEFAULT_
                       Location.id != location_id,
                       func.ST_DWithin(Location.geom, target_geom, radius_km * 1000))
               .all())
+    grounds = describe(target_location.osm_ref).bbox
+    if grounds:                                      # a department inside a campus is the campus itself
+        south, north, west, east = grounds
+        rows = [(loc, m) for loc, m in rows
+                if not (south <= loc.latitude <= north and west <= loc.longitude <= east)]
     latest = latest_assessments(db, [loc.id for loc, _ in rows])
 
     candidates: list[Alternative] = []
@@ -150,21 +159,34 @@ DISCOVERY_ASSESS_LIMIT = 3      # full assessments per discovery (about a minute
 
 
 def _assess(db: Session, location: Location):
-    from app.services.assessment import assess_location     # late import: assessment imports nothing from here
-    return assess_location(db, location)
+    """Assess a discovered place. recommend=False: it must not start its own
+    search for alternatives (that would recurse through the neighbourhood)."""
+    from app.services.assessment import assess_location     # late import: assessment imports this module lazily
+    return assess_location(db, location, recommend=False)
+
+
+@lru_cache(maxsize=256)
+def _describe_cached(osm_ref: str):
+    return place_discovery.describe_target(osm_ref)
+
+
+def describe(osm_ref: str | None):
+    """The target's OSM kind and grounds (one Nominatim lookup per place, then cached)."""
+    return _describe_cached(osm_ref) if osm_ref else place_discovery.TargetInfo(None, None)
 
 
 def discover_alternatives(db: Session, location_id: str, radius_km: float = 3.0, assess: int = DISCOVERY_ASSESS_LIMIT,
-                          nearby=None, assess_one=None) -> DiscoveryResponse:
+                          nearby=None, assess_one=None, target: PlaceSummary | None = None) -> DiscoveryResponse:
     nearby = nearby or place_discovery.nearby_places
     assess_one = assess_one or _assess
-    target = get_location(db, location_id)
+    place = get_location(db, location_id)
     radius_km = min(max(radius_km, 0.2), DISCOVERY_MAX_RADIUS_KM)
     try:
-        found = nearby(target.category, target.latitude, target.longitude, int(radius_km * 1000))
+        found = nearby(place.category, place.latitude, place.longitude, int(radius_km * 1000))
     except place_discovery.DiscoveryError as e:
         raise ServiceError(502, str(e))
-    found = [p for p in found if p.osm_ref != target.osm_ref and p.name.casefold() != target.name.casefold()]
+    found = [p for p in found if p.osm_ref != place.osm_ref and p.name.casefold() != place.name.casefold()]
+    found = place_discovery.rank_for_target(found, describe(place.osm_ref))
 
     stored_new, candidates = 0, []
     for p in found[:DISCOVERY_STORE_LIMIT]:
@@ -197,4 +219,4 @@ def discover_alternatives(db: Session, location_id: str, radius_km: float = 3.0,
     return DiscoveryResponse(radius_km=radius_km, found=len(found), source=found[0].source if found else "",
                              stored_new=stored_new, assessed=assessed, assessed_places=assessed_places,
                              failed=failed,
-                             alternatives=find_alternatives(db, location_id, radius_km, limit=5))
+                             alternatives=find_alternatives(db, location_id, radius_km, limit=5, target=target))

@@ -55,7 +55,9 @@ from app.features import (
 # How much each kind of source is trusted. OSM tags are explicit, structured
 # statements by mappers; text is scraped web prose read by an LLM; image
 # detectors are the noisiest.
-SOURCE_RELIABILITY: dict[str, float] = {"osm": 0.85, "text": 0.6, "image": 0.5}
+# "user": reports from visitors through the app (Confirm / Dispute); a person
+# who was there is more direct than web text, less than a curated map tag.
+SOURCE_RELIABILITY: dict[str, float] = {"osm": 0.85, "user": 0.7, "text": 0.6, "image": 0.5}
 
 # "Not detected" from these sources is weak evidence of absence: a photo
 # that does not show a ramp does not mean there is no ramp.

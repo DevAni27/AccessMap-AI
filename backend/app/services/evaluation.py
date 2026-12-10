@@ -25,6 +25,10 @@ from pathlib import Path
 from app.features import DETECTED, NOT_DETECTED
 
 RATINGS_FILE = Path(__file__).resolve().parents[2] / "data" / "manual_ratings.json"
+RATINGS_SHEET = Path(__file__).resolve().parents[2] / "data" / "manual_ratings.csv"   # easier to fill in Excel
+SHEET_COLUMNS = {"google_entrance": "accessible_entrance", "google_parking": "accessible_parking_sign",
+                 "google_restroom": "accessible_toilet_sign", "google_seating": "accessible_seating",
+                 "google_lift": "lift_or_elevator_sign"}
 REFERENCE_FEATURES = ["accessible_entrance", "accessible_parking_sign", "accessible_toilet_sign",
                       "accessible_seating", "lift_or_elevator_sign"]
 RATING_TO_SCORE = {1: 10.0, 2: 30.0, 3: 50.0, 4: 70.0, 5: 90.0}
@@ -156,8 +160,40 @@ def score_agreement(places: list[PlaceResult], ratings: dict[str, int | None],
     }
 
 
-def load_ratings(path: Path = RATINGS_FILE) -> tuple[dict[str, int | None], dict[str, dict[str, bool | None]]]:
-    """(overall 1-5 rating per key, Google Maps feature facts per key)."""
+def _yes_no(value: str) -> bool | None:
+    v = (value or "").strip().lower()
+    return True if v in ("y", "yes", "true", "1") else False if v in ("n", "no", "false", "0") else None
+
+
+def read_sheet(text: str) -> tuple[dict[str, int | None], dict[str, dict[str, bool | None]]]:
+    """data/manual_ratings.csv: key, name, google_entrance ... google_lift (Y / N / empty), overall_1to5, basis."""
+    import csv
+    import io
+    overall, reference = {}, {}
+    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+        key = (row.get("key") or "").strip()
+        if not key:
+            continue
+        try:
+            rating = int(float(row.get("overall_1to5") or ""))
+        except ValueError:
+            rating = None
+        overall[key] = rating if rating in RATING_TO_SCORE else None
+        reference[key] = {feature: _yes_no(row.get(col, "")) for col, feature in SHEET_COLUMNS.items()}
+    return overall, reference
+
+
+def load_ratings(path: Path = RATINGS_FILE, sheet: Path = RATINGS_SHEET
+                 ) -> tuple[dict[str, int | None], dict[str, dict[str, bool | None]]]:
+    """(overall 1-5 rating per key, Google Maps feature facts per key): from the
+    CSV sheet if it exists (filled in Excel), else from the JSON file."""
+    if sheet is not None and sheet.exists():
+        raw = sheet.read_bytes()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252")
+        return read_sheet(text)
     if not path.exists():
         return {}, {}
     data = json.loads(path.read_text(encoding="utf-8")).get("places", {})
@@ -194,3 +230,22 @@ def collect(db, entries) -> list[PlaceResult]:
             image_observations=sum(1 for o in report.get("observations", []) if o.get("source") == "image"),
         ))
     return results
+
+
+def recommendation_quality(rows: list[dict]) -> dict:
+    """rows: one per low-scoring place: {"key", "score", "alternatives": [{"score", "distance_km",
+    "confidence", "same_category"}]}. The proposal's recommendation metrics."""
+    n = len(rows)
+    alts = [a for r in rows for a in r["alternatives"]]
+    with_alt = sum(bool(r["alternatives"]) for r in rows)
+    gains = [a["score"] - r["score"] for r in rows for a in r["alternatives"]]
+    return {
+        "low_score_places": n,
+        "places_with_an_alternative": with_alt,
+        "suggestions": len(alts),
+        "share_better": (sum(g > 0 for g in gains) / len(gains)) if gains else None,
+        "share_same_category": (sum(a["same_category"] for a in alts) / len(alts)) if alts else None,
+        "mean_gain": (sum(gains) / len(gains)) if gains else None,
+        "mean_distance_km": (sum(a["distance_km"] for a in alts) / len(alts)) if alts else None,
+        "mean_confidence": (sum(a["confidence"] for a in alts) / len(alts)) if alts else None,
+    }

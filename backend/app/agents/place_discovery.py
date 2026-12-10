@@ -58,6 +58,14 @@ class DiscoveredPlace:
     source: str = "overpass"                 # "overpass" | "nominatim"
 
     @property
+    def kind(self) -> tuple[str, str] | None:
+        """The OSM tag that made it this category, e.g. ("historic", "castle")."""
+        for k, v in tag_filters(self.category):
+            if self.tags.get(k) == v:
+                return (k, v)
+        return None
+
+    @property
     def address(self) -> str | None:
         parts = [self.tags.get(k) for k in ("addr:housenumber", "addr:street", "addr:suburb", "addr:city")]
         parts = [p for p in parts if p]
@@ -160,7 +168,8 @@ def nominatim_places(category: str, latitude: float, longitude: float, radius_m:
             if (r.get("category"), r.get("type")) not in filters:
                 continue                                     # "Hospital Road" is not a hospital
             names = r.get("namedetails") or {}
-            tags = {**(r.get("extratags") or {}), "name": names.get("name:en") or names.get("name") or r.get("name", "")}
+            tags = {**(r.get("extratags") or {}), r["category"]: r["type"],
+                    "name": names.get("name:en") or names.get("name") or r.get("name", "")}
             elements.append({"type": r.get("osm_type"), "id": r.get("osm_id"), "lat": float(r["lat"]),
                              "lon": float(r["lon"]), "tags": tags})
     places = parse_elements({"elements": elements}, category, latitude, longitude)
@@ -170,8 +179,10 @@ def nominatim_places(category: str, latitude: float, longitude: float, radius_m:
     return places
 
 
-def nearby_places(category: str, latitude: float, longitude: float, radius_m: int, post=_post,
-                  search=_nominatim) -> list[DiscoveredPlace]:
+def nearby_places(category: str, latitude: float, longitude: float, radius_m: int, post=None,
+                  search=None) -> list[DiscoveredPlace]:
+    post = post or _post                     # looked up at call time, so tests can replace the network
+    search = search or _nominatim
     query = build_query(category, latitude, longitude, radius_m)
     errors = []
     for url in OVERPASS_URLS:
@@ -184,3 +195,42 @@ def nearby_places(category: str, latitude: float, longitude: float, radius_m: in
     except (requests.RequestException, ServerAnswer, ValueError, KeyError) as e:
         errors.append(f"nominatim: {e if isinstance(e, ServerAnswer) else type(e).__name__}")
     raise DiscoveryError("OpenStreetMap did not answer (Overpass servers and Nominatim): " + "; ".join(errors))
+
+
+# ── what kind of place the target is, and its grounds ─────────────────────
+@dataclass
+class TargetInfo:
+    kind: tuple[str, str] | None                       # e.g. ("historic", "castle")
+    bbox: tuple[float, float, float, float] | None     # south, north, west, east (its grounds)
+
+
+def describe_target(osm_ref: str | None, lookup=None) -> TargetInfo:
+    """The target's own OSM tag and outline (one Nominatim lookup); empty if unknown."""
+    if not osm_ref:
+        return TargetInfo(None, None)
+    from app.agents.web_evidence import lookup_object, parse_bbox
+    try:
+        obj = (lookup or lookup_object)(osm_ref) or {}
+    except Exception:
+        return TargetInfo(None, None)
+    kind = (obj.get("category"), obj.get("type")) if obj.get("category") and obj.get("type") else None
+    return TargetInfo(kind, parse_bbox(obj.get("boundingbox")))
+
+
+def inside(place: DiscoveredPlace, bbox) -> bool:
+    if not bbox:
+        return False
+    south, north, west, east = bbox
+    return south <= place.latitude <= north and west <= place.longitude <= east
+
+
+def rank_for_target(places: list[DiscoveredPlace], target: TargetInfo) -> list[DiscoveredPlace]:
+    """Drop places inside the target's own grounds (a university's departments
+    are the university, not an alternative to it), and put places of the
+    SAME kind first (for a palace, other monuments and museums before parks
+    and escape rooms), keeping the usual priority within each group."""
+    kept = [p for p in places if not inside(p, target.bbox)]
+    if target.kind is None:
+        return kept
+    return sorted(kept, key=lambda p: (p.kind != target.kind and (p.kind or ("", ""))[0] != target.kind[0],
+                                       p.priority()))

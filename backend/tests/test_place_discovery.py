@@ -169,3 +169,37 @@ def test_discover_endpoint_validates_parameters(client, db):
     target = place(db, "Target4")
     assert client.post(f"/locations/{target.id}/discover", params={"assess": 9}).status_code == 422
     assert client.post("/locations/loc_nope/discover").status_code in (404, 502)
+
+
+def test_places_inside_the_targets_grounds_are_not_alternatives_and_the_same_kind_comes_first():
+    target = pd.TargetInfo(kind=("historic", "castle"), bbox=(18.518, 18.522, 73.854, 73.858))
+    places = [pd.DiscoveredPlace("N1", "Department Inside", "tourist_attraction", 18.520, 73.856, 50, {"tourism": "museum"}),
+              pd.DiscoveredPlace("N2", "Escape Room", "tourist_attraction", 18.53, 73.86, 900, {"tourism": "attraction", "website": "x"}),
+              pd.DiscoveredPlace("N3", "Old Fort", "tourist_attraction", 18.54, 73.87, 2500, {"historic": "fort"}),
+              pd.DiscoveredPlace("N4", "Old Castle", "tourist_attraction", 18.55, 73.88, 2900, {"historic": "castle"})]
+    ranked = pd.rank_for_target(places, target)
+    assert [p.name for p in ranked] == ["Old Fort", "Old Castle", "Escape Room"]     # historic first, inside dropped
+    assert places[2].kind == ("historic", "fort")
+    assert len(pd.rank_for_target(places, pd.TargetInfo(None, None))) == 4          # nothing known: nothing dropped
+
+
+def test_the_targets_kind_and_grounds_come_from_its_osm_record():
+    info = pd.describe_target("W1", lookup=lambda ref: {"category": "historic", "type": "castle",
+                                                        "boundingbox": ["18.51", "18.52", "73.85", "73.86"]})
+    assert info.kind == ("historic", "castle") and info.bbox == (18.51, 18.52, 73.85, 73.86)
+    assert pd.describe_target(None) == pd.TargetInfo(None, None)
+    assert pd.describe_target("W1", lookup=lambda ref: (_ for _ in ()).throw(OSError("down"))).kind is None
+
+
+def test_stored_places_inside_the_targets_grounds_are_not_recommended(db, monkeypatch):
+    target = place(db, "Campus")
+    inside_lat, inside_lon = km_north(0.2)
+    dept = place(db, "Department", km=0.2)
+    assess(db, dept, 90)
+    outside = place(db, "Other College", km=3)
+    assess(db, outside, 80)
+    assess(db, target, 50)
+    lat, lon = km_north(0)
+    monkeypatch.setattr(rec, "describe", lambda ref: pd.TargetInfo(None, (lat - 0.01, lat + 0.01, lon - 0.01, lon + 0.01)))
+    names = [a.name for a in rec.find_alternatives(db, target.id, radius_km=5).alternatives]
+    assert names == ["Other College"]

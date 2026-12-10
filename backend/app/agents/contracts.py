@@ -91,7 +91,7 @@ class Observation(BaseModel):
     feature: str                    # a key of app.features.FEATURES
     status: Literal["detected", "not_detected"]
     confidence: float = Field(ge=0.0, le=1.0)   # how sure we are the source states this (not how reliable the source is)
-    source: Literal["osm", "text", "image"]
+    source: Literal["osm", "text", "image", "user"]
     evidence: str                   # OSM tag like "wheelchair=yes", or a verbatim quote from the source text
     source_url: Optional[str] = None  # the web page the quote comes from (text observations)
 

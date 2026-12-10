@@ -1,0 +1,29 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	text_analysis(text_analysis)
+	image_analysis(image_analysis)
+	user_feedback(user_feedback)
+	scoring(scoring)
+	guidelines(guidelines)
+	recommend(recommend)
+	no_recommendation(no_recommendation)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> image_analysis;
+	__start__ --> text_analysis;
+	__start__ --> user_feedback;
+	guidelines -.-> no_recommendation;
+	guidelines -.-> recommend;
+	image_analysis --> scoring;
+	scoring --> guidelines;
+	text_analysis --> scoring;
+	user_feedback --> scoring;
+	no_recommendation --> __end__;
+	recommend --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

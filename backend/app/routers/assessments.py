@@ -1,6 +1,10 @@
 """Assessment endpoints — the main thing the product does."""
 
-from fastapi import APIRouter, Depends, Query
+import re
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -31,6 +35,50 @@ def assess_location(location_id: str, refresh: bool = False, db: Session = Depen
 def get_latest_assessment(location_id: str, db: Session = Depends(get_db)):
     """The most recent stored assessment (complete or not), without running anything."""
     return assessment_service.stored_assessment(db, location_id)
+
+
+class FeedbackIn(BaseModel):
+    feature: str = Field(description="a feature key, e.g. 'ramp'")
+    verdict: str = Field(pattern="^(present|absent)$", description="the place HAS it (present) or not (absent)")
+    comment: str | None = Field(None, max_length=300)
+
+
+class FeedbackOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    feature: str
+    verdict: str
+    comment: str | None
+    created_at: datetime
+
+
+@router.post("/locations/{location_id}/feedback", response_model=AssessmentResponse)
+def add_feedback(location_id: str, body: FeedbackIn, db: Session = Depends(get_db)):
+    """A visitor's report about one feature. Stored, then the place is
+    re-scored at once with it (returns the new assessment)."""
+    from app.services import feedback as feedback_service
+    feedback_service.add_feedback(db, location_id, body.feature, body.verdict, body.comment)
+    return assessment_service.rescore(db, get_location(db, location_id))
+
+
+@router.get("/locations/{location_id}/feedback", response_model=list[FeedbackOut])
+def list_feedback(location_id: str, db: Session = Depends(get_db)):
+    from app.services import feedback as feedback_service
+    get_location(db, location_id)
+    return feedback_service.list_feedback(db, location_id)
+
+
+@router.get("/locations/{location_id}/report.pdf", response_class=Response,
+            responses={200: {"content": {"application/pdf": {}}}})
+def report_pdf(location_id: str, db: Session = Depends(get_db)):
+    """The latest assessment as a PDF report (Report Generation agent: templates, no LLM)."""
+    from app.services.report_pdf import build_pdf
+    report = assessment_service.stored_assessment(db, location_id)
+    alternatives = recommendation.find_alternatives(db, location_id, radius_km=10, limit=3).alternatives
+    pdf = build_pdf(report, alternatives)
+    name = re.sub(r"[^A-Za-z0-9]+", "-", report.location.name).strip("-") or "place"
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="AccessMap-{name}.pdf"'})
 
 
 @router.get("/locations/{location_id}/alternatives", response_model=AlternativesResponse)

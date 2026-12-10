@@ -16,3 +16,7 @@ google-generativeai==0.8.3   # Gemini API client — LLM category fallback, and 
 requests==2.34.2
 ddgs==9.16.0
 beautifulsoup4==4.12.3    # reads official websites (Step 1c evidence)
+
+# Step 6: agent orchestration
+langgraph==1.0.10
+reportlab==4.2.5         # PDF reports (Report Generation agent)

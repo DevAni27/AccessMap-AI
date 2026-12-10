@@ -60,6 +60,23 @@ class EvidenceSummary(BaseModel):
     sources: dict[str, str] = {}
 
 
+class AgentStep(BaseModel):
+    """One step of the LangGraph run, for the report's agent timeline."""
+    agent: str
+    status: str                     # "ok" | "skipped" | "failed"
+    seconds: float = 0.0
+    detail: str = ""
+
+
+class RecommendationOutcome(BaseModel):
+    """What the Recommendation agent did automatically after scoring."""
+    triggered: bool                 # the score was low enough to look for alternatives
+    reason: str
+    alternatives: list["Alternative"] = []
+    discovered: int = 0             # places found in OpenStreetMap by the discovery agent
+    assessed: list[str] = []        # places the discovery agent assessed for this
+
+
 class AssessmentReport(BaseModel):
     """Everything about one assessment run. Stored as JSON in the database
     and returned as-is by the API."""
@@ -79,6 +96,10 @@ class AssessmentReport(BaseModel):
     # Every photo looked at: kept or rejected (with the reason), its scene
     # and the photo model's boxes (drawn by the frontend).
     photos: list[PhotoAnalysis] = []
+    # The LangGraph run: which agent did what, how long it took.
+    trace: list[AgentStep] = []
+    # Score below the threshold -> alternatives found automatically.
+    recommendation: RecommendationOutcome | None = None
 
 
 class AssessmentResponse(AssessmentReport):
@@ -135,3 +156,8 @@ class DiscoveryResponse(BaseModel):
     assessed_places: list[PlaceSummary] = []  # their scores (better or not)
     failed: list[str] = []                  # "name: why" for assessments that failed
     alternatives: AlternativesResponse
+
+
+RecommendationOutcome.model_rebuild()
+AssessmentReport.model_rebuild()
+AssessmentResponse.model_rebuild()
