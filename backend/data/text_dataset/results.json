@@ -1,48 +1,49 @@
 {
  "base_model": "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli",
  "counts": {
-  "train": 400,
+  "train": 465,
   "test": 163,
   "folds": 4
  },
+ "fingerprint": "188b46a2348cbd6d2439ed8b2451998354bf4cc8",
  "keyword": {
   "validation": {
-   "n_sentences": 400,
+   "n_sentences": 465,
    "about": {
-    "accuracy": 0.568,
+    "accuracy": 0.596,
     "about_yes": {
-     "precision": 0.596,
-     "recall": 0.817,
-     "f1": 0.689,
-     "support": 235
+     "precision": 0.622,
+     "recall": 0.839,
+     "f1": 0.714,
+     "support": 280
     },
     "about_no": {
-     "precision": 0.449,
-     "recall": 0.212,
-     "f1": 0.288,
-     "support": 165
+     "precision": 0.483,
+     "recall": 0.227,
+     "f1": 0.309,
+     "support": 185
     }
    },
    "features_given_about": {
     "micro": {
-     "precision": 0.855,
-     "recall": 0.848,
-     "f1": 0.851,
-     "support": 125
+     "precision": 0.843,
+     "recall": 0.814,
+     "f1": 0.828,
+     "support": 172
     },
     "per_feature": {
      "accessible_entrance": {
       "present": {
-       "precision": 0.818,
-       "recall": 0.878,
-       "f1": 0.847,
-       "support": 41
+       "precision": 0.821,
+       "recall": 0.797,
+       "f1": 0.809,
+       "support": 69
       },
       "absent": {
-       "precision": 0.889,
-       "recall": 0.8,
-       "f1": 0.842,
-       "support": 10
+       "precision": 0.667,
+       "recall": 0.727,
+       "f1": 0.696,
+       "support": 11
       }
      },
      "stairs": {
@@ -61,10 +62,10 @@
      },
      "ramp": {
       "present": {
-       "precision": 0.667,
+       "precision": 0.778,
        "recall": 1.0,
-       "f1": 0.8,
-       "support": 4
+       "f1": 0.875,
+       "support": 7
       },
       "absent": {
        "precision": 1.0,
@@ -104,9 +105,9 @@
      "accessible_toilet_sign": {
       "present": {
        "precision": 1.0,
-       "recall": 0.875,
-       "f1": 0.933,
-       "support": 16
+       "recall": 0.8,
+       "f1": 0.889,
+       "support": 20
       },
       "absent": {
        "precision": 0.0,
@@ -118,9 +119,9 @@
      "accessible_parking_sign": {
       "present": {
        "precision": 1.0,
-       "recall": 0.952,
-       "f1": 0.976,
-       "support": 21
+       "recall": 0.962,
+       "f1": 0.98,
+       "support": 26
       },
       "absent": {
        "precision": 0.0,
@@ -134,7 +135,7 @@
        "precision": 0.0,
        "recall": 0.0,
        "f1": 0.0,
-       "support": 0
+       "support": 1
       },
       "absent": {
        "precision": 0.0,
@@ -162,7 +163,7 @@
        "precision": 1.0,
        "recall": 1.0,
        "f1": 1.0,
-       "support": 11
+       "support": 16
       },
       "absent": {
        "precision": 0.0,
@@ -175,24 +176,24 @@
    },
    "end_to_end": {
     "micro": {
-     "precision": 0.604,
-     "recall": 0.768,
-     "f1": 0.676,
-     "support": 125
+     "precision": 0.608,
+     "recall": 0.75,
+     "f1": 0.672,
+     "support": 172
     },
     "per_feature": {
      "accessible_entrance": {
       "present": {
-       "precision": 0.508,
-       "recall": 0.78,
-       "f1": 0.615,
-       "support": 41
+       "precision": 0.532,
+       "recall": 0.725,
+       "f1": 0.613,
+       "support": 69
       },
       "absent": {
-       "precision": 0.857,
-       "recall": 0.6,
-       "f1": 0.706,
-       "support": 10
+       "precision": 0.6,
+       "recall": 0.545,
+       "f1": 0.571,
+       "support": 11
       }
      },
      "stairs": {
@@ -211,10 +212,10 @@
      },
      "ramp": {
       "present": {
-       "precision": 0.308,
+       "precision": 0.389,
        "recall": 1.0,
-       "f1": 0.471,
-       "support": 4
+       "f1": 0.56,
+       "support": 7
       },
       "absent": {
        "precision": 1.0,
@@ -225,9 +226,9 @@
      },
      "lift_or_elevator_sign": {
       "present": {
-       "precision": 0.091,
+       "precision": 0.077,
        "recall": 1.0,
-       "f1": 0.167,
+       "f1": 0.143,
        "support": 1
       },
       "absent": {
@@ -253,10 +254,10 @@
      },
      "accessible_toilet_sign": {
       "present": {
-       "precision": 0.875,
-       "recall": 0.875,
-       "f1": 0.875,
-       "support": 16
+       "precision": 0.889,
+       "recall": 0.8,
+       "f1": 0.842,
+       "support": 20
       },
       "absent": {
        "precision": 0.0,
@@ -267,10 +268,10 @@
      },
      "accessible_parking_sign": {
       "present": {
-       "precision": 0.905,
-       "recall": 0.905,
-       "f1": 0.905,
-       "support": 21
+       "precision": 0.923,
+       "recall": 0.923,
+       "f1": 0.923,
+       "support": 26
       },
       "absent": {
        "precision": 0.0,
@@ -284,7 +285,7 @@
        "precision": 0.0,
        "recall": 0.0,
        "f1": 0.0,
-       "support": 0
+       "support": 1
       },
       "absent": {
        "precision": 0.0,
@@ -309,10 +310,10 @@
      },
      "accessible_seating": {
       "present": {
-       "precision": 0.846,
+       "precision": 0.889,
        "recall": 1.0,
-       "f1": 0.917,
-       "support": 11
+       "f1": 0.941,
+       "support": 16
       },
       "absent": {
        "precision": 0.0,
@@ -649,42 +650,42 @@
    "feature": 0.9
   },
   "validation": {
-   "n_sentences": 400,
+   "n_sentences": 465,
    "about": {
-    "accuracy": 0.482,
+    "accuracy": 0.514,
     "about_yes": {
-     "precision": 0.621,
-     "recall": 0.306,
-     "f1": 0.41,
-     "support": 235
+     "precision": 0.678,
+     "recall": 0.368,
+     "f1": 0.477,
+     "support": 280
     },
     "about_no": {
-     "precision": 0.426,
-     "recall": 0.733,
-     "f1": 0.539,
-     "support": 165
+     "precision": 0.435,
+     "recall": 0.735,
+     "f1": 0.546,
+     "support": 185
     }
    },
    "features_given_about": {
     "micro": {
-     "precision": 0.378,
-     "recall": 0.816,
-     "f1": 0.516,
-     "support": 125
+     "precision": 0.36,
+     "recall": 0.826,
+     "f1": 0.502,
+     "support": 172
     },
     "per_feature": {
      "accessible_entrance": {
       "present": {
-       "precision": 0.886,
-       "recall": 0.756,
-       "f1": 0.816,
-       "support": 41
+       "precision": 0.871,
+       "recall": 0.783,
+       "f1": 0.824,
+       "support": 69
       },
       "absent": {
        "precision": 1.0,
-       "recall": 0.6,
-       "f1": 0.75,
-       "support": 10
+       "recall": 0.545,
+       "f1": 0.706,
+       "support": 11
       }
      },
      "stairs": {
@@ -704,9 +705,9 @@
      "ramp": {
       "present": {
        "precision": 1.0,
-       "recall": 0.25,
-       "f1": 0.4,
-       "support": 4
+       "recall": 0.571,
+       "f1": 0.727,
+       "support": 7
       },
       "absent": {
        "precision": 0.375,
@@ -746,9 +747,9 @@
      "accessible_toilet_sign": {
       "present": {
        "precision": 1.0,
-       "recall": 0.875,
-       "f1": 0.933,
-       "support": 16
+       "recall": 0.9,
+       "f1": 0.947,
+       "support": 20
       },
       "absent": {
        "precision": 0.0,
@@ -759,10 +760,10 @@
      },
      "accessible_parking_sign": {
       "present": {
-       "precision": 0.875,
+       "precision": 0.743,
        "recall": 1.0,
-       "f1": 0.933,
-       "support": 21
+       "f1": 0.852,
+       "support": 26
       },
       "absent": {
        "precision": 0.0,
@@ -776,7 +777,7 @@
        "precision": 0.0,
        "recall": 0.0,
        "f1": 0.0,
-       "support": 0
+       "support": 1
       },
       "absent": {
        "precision": 0.0,
@@ -787,24 +788,24 @@
      },
      "accessible_internal_movement": {
       "present": {
-       "precision": 0.035,
+       "precision": 0.022,
        "recall": 0.667,
-       "f1": 0.067,
+       "f1": 0.043,
        "support": 3
       },
       "absent": {
-       "precision": 0.111,
+       "precision": 0.1,
        "recall": 0.333,
-       "f1": 0.167,
+       "f1": 0.154,
        "support": 3
       }
      },
      "accessible_seating": {
       "present": {
-       "precision": 0.289,
+       "precision": 0.258,
        "recall": 1.0,
-       "f1": 0.449,
-       "support": 11
+       "f1": 0.41,
+       "support": 16
       },
       "absent": {
        "precision": 0.0,
@@ -818,23 +819,23 @@
    "end_to_end": {
     "micro": {
      "precision": 0.268,
-     "recall": 0.544,
-     "f1": 0.359,
-     "support": 125
+     "recall": 0.552,
+     "f1": 0.361,
+     "support": 172
     },
     "per_feature": {
      "accessible_entrance": {
       "present": {
-       "precision": 0.585,
-       "recall": 0.585,
-       "f1": 0.585,
-       "support": 41
+       "precision": 0.656,
+       "recall": 0.609,
+       "f1": 0.632,
+       "support": 69
       },
       "absent": {
        "precision": 1.0,
-       "recall": 0.2,
-       "f1": 0.333,
-       "support": 10
+       "recall": 0.182,
+       "f1": 0.308,
+       "support": 11
       }
      },
      "stairs": {
@@ -853,10 +854,10 @@
      },
      "ramp": {
       "present": {
-       "precision": 0.25,
-       "recall": 0.25,
-       "f1": 0.25,
-       "support": 4
+       "precision": 0.4,
+       "recall": 0.286,
+       "f1": 0.333,
+       "support": 7
       },
       "absent": {
        "precision": 0.333,
@@ -867,9 +868,9 @@
      },
      "lift_or_elevator_sign": {
       "present": {
-       "precision": 0.25,
+       "precision": 0.167,
        "recall": 1.0,
-       "f1": 0.4,
+       "f1": 0.286,
        "support": 1
       },
       "absent": {
@@ -895,10 +896,10 @@
      },
      "accessible_toilet_sign": {
       "present": {
-       "precision": 0.846,
-       "recall": 0.688,
-       "f1": 0.759,
-       "support": 16
+       "precision": 0.812,
+       "recall": 0.65,
+       "f1": 0.722,
+       "support": 20
       },
       "absent": {
        "precision": 0.0,
@@ -909,10 +910,10 @@
      },
      "accessible_parking_sign": {
       "present": {
-       "precision": 0.682,
-       "recall": 0.714,
-       "f1": 0.698,
-       "support": 21
+       "precision": 0.643,
+       "recall": 0.692,
+       "f1": 0.667,
+       "support": 26
       },
       "absent": {
        "precision": 0.0,
@@ -926,7 +927,7 @@
        "precision": 0.0,
        "recall": 0.0,
        "f1": 0.0,
-       "support": 0
+       "support": 1
       },
       "absent": {
        "precision": 0.0,
@@ -937,9 +938,9 @@
      },
      "accessible_internal_movement": {
       "present": {
-       "precision": 0.027,
+       "precision": 0.019,
        "recall": 0.667,
-       "f1": 0.051,
+       "f1": 0.037,
        "support": 3
       },
       "absent": {
@@ -951,10 +952,10 @@
      },
      "accessible_seating": {
       "present": {
-       "precision": 0.2,
-       "recall": 0.818,
-       "f1": 0.321,
-       "support": 11
+       "precision": 0.185,
+       "recall": 0.75,
+       "f1": 0.296,
+       "support": 16
       },
       "absent": {
        "precision": 0.0,
@@ -1286,55 +1287,56 @@
   }
  },
  "fine_tuned": {
-  "epochs": 5,
+  "epochs": 6,
   "thresholds": {
-   "about": 0.6,
-   "feature": 0.65
+   "about": 0.4,
+   "feature": 0.35
   },
+  "swaps": 0,
   "validation": {
-   "n_sentences": 400,
+   "n_sentences": 465,
    "about": {
-    "accuracy": 0.703,
+    "accuracy": 0.701,
     "about_yes": {
-     "precision": 0.716,
-     "recall": 0.817,
-     "f1": 0.763,
-     "support": 235
+     "precision": 0.724,
+     "recall": 0.814,
+     "f1": 0.766,
+     "support": 280
     },
     "about_no": {
-     "precision": 0.674,
-     "recall": 0.539,
-     "f1": 0.599,
-     "support": 165
+     "precision": 0.653,
+     "recall": 0.53,
+     "f1": 0.585,
+     "support": 185
     }
    },
    "features_given_about": {
     "micro": {
-     "precision": 0.846,
-     "recall": 0.88,
-     "f1": 0.863,
-     "support": 125
+     "precision": 0.84,
+     "recall": 0.919,
+     "f1": 0.878,
+     "support": 172
     },
     "per_feature": {
      "accessible_entrance": {
       "present": {
-       "precision": 0.812,
-       "recall": 0.951,
-       "f1": 0.876,
-       "support": 41
+       "precision": 0.878,
+       "recall": 0.942,
+       "f1": 0.909,
+       "support": 69
       },
       "absent": {
-       "precision": 0.818,
-       "recall": 0.9,
-       "f1": 0.857,
-       "support": 10
+       "precision": 0.643,
+       "recall": 0.818,
+       "f1": 0.72,
+       "support": 11
       }
      },
      "stairs": {
       "present": {
-       "precision": 1.0,
+       "precision": 0.8,
        "recall": 1.0,
-       "f1": 1.0,
+       "f1": 0.889,
        "support": 8
       },
       "absent": {
@@ -1346,15 +1348,15 @@
      },
      "ramp": {
       "present": {
-       "precision": 0.667,
+       "precision": 0.778,
        "recall": 1.0,
-       "f1": 0.8,
-       "support": 4
+       "f1": 0.875,
+       "support": 7
       },
       "absent": {
-       "precision": 0.0,
-       "recall": 0.0,
-       "f1": 0.0,
+       "precision": 1.0,
+       "recall": 1.0,
+       "f1": 1.0,
        "support": 3
       }
      },
@@ -1367,16 +1369,16 @@
       },
       "absent": {
        "precision": 1.0,
-       "recall": 0.667,
-       "f1": 0.8,
+       "recall": 1.0,
+       "f1": 1.0,
        "support": 3
       }
      },
      "handrail": {
       "present": {
-       "precision": 0.0,
-       "recall": 0.0,
-       "f1": 0.0,
+       "precision": 1.0,
+       "recall": 1.0,
+       "f1": 1.0,
        "support": 1
       },
       "absent": {
@@ -1388,10 +1390,10 @@
      },
      "accessible_toilet_sign": {
       "present": {
-       "precision": 1.0,
-       "recall": 0.875,
-       "f1": 0.933,
-       "support": 16
+       "precision": 0.864,
+       "recall": 0.95,
+       "f1": 0.905,
+       "support": 20
       },
       "absent": {
        "precision": 0.0,
@@ -1402,10 +1404,10 @@
      },
      "accessible_parking_sign": {
       "present": {
-       "precision": 0.875,
+       "precision": 0.839,
        "recall": 1.0,
-       "f1": 0.933,
-       "support": 21
+       "f1": 0.912,
+       "support": 26
       },
       "absent": {
        "precision": 0.0,
@@ -1419,7 +1421,7 @@
        "precision": 0.0,
        "recall": 0.0,
        "f1": 0.0,
-       "support": 0
+       "support": 1
       },
       "absent": {
        "precision": 0.0,
@@ -1436,18 +1438,18 @@
        "support": 3
       },
       "absent": {
-       "precision": 0.5,
-       "recall": 0.333,
-       "f1": 0.4,
+       "precision": 0.0,
+       "recall": 0.0,
+       "f1": 0.0,
        "support": 3
       }
      },
      "accessible_seating": {
       "present": {
-       "precision": 0.917,
+       "precision": 0.941,
        "recall": 1.0,
-       "f1": 0.957,
-       "support": 11
+       "f1": 0.97,
+       "support": 16
       },
       "absent": {
        "precision": 0.0,
@@ -1460,31 +1462,31 @@
    },
    "end_to_end": {
     "micro": {
-     "precision": 0.696,
-     "recall": 0.768,
-     "f1": 0.73,
-     "support": 125
+     "precision": 0.721,
+     "recall": 0.797,
+     "f1": 0.757,
+     "support": 172
     },
     "per_feature": {
      "accessible_entrance": {
       "present": {
-       "precision": 0.686,
-       "recall": 0.854,
-       "f1": 0.761,
-       "support": 41
+       "precision": 0.763,
+       "recall": 0.841,
+       "f1": 0.8,
+       "support": 69
       },
       "absent": {
-       "precision": 0.8,
-       "recall": 0.8,
-       "f1": 0.8,
-       "support": 10
+       "precision": 0.615,
+       "recall": 0.727,
+       "f1": 0.667,
+       "support": 11
       }
      },
      "stairs": {
       "present": {
-       "precision": 1.0,
-       "recall": 0.875,
-       "f1": 0.933,
+       "precision": 0.714,
+       "recall": 0.625,
+       "f1": 0.667,
        "support": 8
       },
       "absent": {
@@ -1496,37 +1498,37 @@
      },
      "ramp": {
       "present": {
-       "precision": 0.4,
-       "recall": 1.0,
-       "f1": 0.571,
-       "support": 4
+       "precision": 0.364,
+       "recall": 0.571,
+       "f1": 0.444,
+       "support": 7
       },
       "absent": {
-       "precision": 0.0,
-       "recall": 0.0,
-       "f1": 0.0,
+       "precision": 1.0,
+       "recall": 1.0,
+       "f1": 1.0,
        "support": 3
       }
      },
      "lift_or_elevator_sign": {
       "present": {
-       "precision": 0.2,
+       "precision": 0.25,
        "recall": 1.0,
-       "f1": 0.333,
+       "f1": 0.4,
        "support": 1
       },
       "absent": {
        "precision": 1.0,
-       "recall": 0.667,
-       "f1": 0.8,
+       "recall": 1.0,
+       "f1": 1.0,
        "support": 3
       }
      },
      "handrail": {
       "present": {
-       "precision": 0.0,
-       "recall": 0.0,
-       "f1": 0.0,
+       "precision": 1.0,
+       "recall": 1.0,
+       "f1": 1.0,
        "support": 1
       },
       "absent": {
@@ -1538,10 +1540,10 @@
      },
      "accessible_toilet_sign": {
       "present": {
-       "precision": 0.909,
-       "recall": 0.625,
-       "f1": 0.741,
-       "support": 16
+       "precision": 0.789,
+       "recall": 0.75,
+       "f1": 0.769,
+       "support": 20
       },
       "absent": {
        "precision": 0.0,
@@ -1552,10 +1554,10 @@
      },
      "accessible_parking_sign": {
       "present": {
-       "precision": 0.708,
-       "recall": 0.81,
-       "f1": 0.756,
-       "support": 21
+       "precision": 0.767,
+       "recall": 0.885,
+       "f1": 0.821,
+       "support": 26
       },
       "absent": {
        "precision": 0.0,
@@ -1569,7 +1571,7 @@
        "precision": 0.0,
        "recall": 0.0,
        "f1": 0.0,
-       "support": 0
+       "support": 1
       },
       "absent": {
        "precision": 0.0,
@@ -1586,18 +1588,18 @@
        "support": 3
       },
       "absent": {
-       "precision": 0.5,
-       "recall": 0.333,
-       "f1": 0.4,
+       "precision": 0.0,
+       "recall": 0.0,
+       "f1": 0.0,
        "support": 3
       }
      },
      "accessible_seating": {
       "present": {
-       "precision": 0.786,
+       "precision": 0.889,
        "recall": 1.0,
-       "f1": 0.88,
-       "support": 11
+       "f1": 0.941,
+       "support": 16
       },
       "absent": {
        "precision": 0.0,
@@ -1612,39 +1614,39 @@
   "test": {
    "n_sentences": 163,
    "about": {
-    "accuracy": 0.761,
+    "accuracy": 0.767,
     "about_yes": {
-     "precision": 0.906,
-     "recall": 0.791,
-     "f1": 0.845,
+     "precision": 0.921,
+     "recall": 0.784,
+     "f1": 0.847,
      "support": 134
     },
     "about_no": {
-     "precision": 0.391,
-     "recall": 0.621,
-     "f1": 0.48,
+     "precision": 0.408,
+     "recall": 0.69,
+     "f1": 0.513,
      "support": 29
     }
    },
    "features_given_about": {
     "micro": {
-     "precision": 0.956,
-     "recall": 0.903,
-     "f1": 0.929,
+     "precision": 0.886,
+     "recall": 0.861,
+     "f1": 0.873,
      "support": 72
     },
     "per_feature": {
      "accessible_entrance": {
       "present": {
-       "precision": 1.0,
-       "recall": 0.906,
-       "f1": 0.951,
+       "precision": 0.966,
+       "recall": 0.875,
+       "f1": 0.918,
        "support": 32
       },
       "absent": {
-       "precision": 0.667,
+       "precision": 0.4,
        "recall": 1.0,
-       "f1": 0.8,
+       "f1": 0.571,
        "support": 2
       }
      },
@@ -1664,9 +1666,9 @@
      },
      "ramp": {
       "present": {
-       "precision": 0.875,
+       "precision": 0.778,
        "recall": 1.0,
-       "f1": 0.933,
+       "f1": 0.875,
        "support": 7
       },
       "absent": {
@@ -1706,9 +1708,9 @@
      },
      "accessible_toilet_sign": {
       "present": {
-       "precision": 1.0,
+       "precision": 0.6,
        "recall": 0.6,
-       "f1": 0.75,
+       "f1": 0.6,
        "support": 5
       },
       "absent": {
@@ -1748,9 +1750,9 @@
      },
      "accessible_internal_movement": {
       "present": {
-       "precision": 0.8,
-       "recall": 0.8,
-       "f1": 0.8,
+       "precision": 1.0,
+       "recall": 0.4,
+       "f1": 0.571,
        "support": 5
       },
       "absent": {
@@ -1778,23 +1780,23 @@
    },
    "end_to_end": {
     "micro": {
-     "precision": 0.859,
-     "recall": 0.764,
-     "f1": 0.809,
+     "precision": 0.831,
+     "recall": 0.681,
+     "f1": 0.748,
      "support": 72
     },
     "per_feature": {
      "accessible_entrance": {
       "present": {
-       "precision": 0.923,
-       "recall": 0.75,
-       "f1": 0.828,
+       "precision": 0.92,
+       "recall": 0.719,
+       "f1": 0.807,
        "support": 32
       },
       "absent": {
-       "precision": 0.667,
+       "precision": 0.5,
        "recall": 1.0,
-       "f1": 0.8,
+       "f1": 0.667,
        "support": 2
       }
      },
@@ -1814,9 +1816,9 @@
      },
      "ramp": {
       "present": {
-       "precision": 0.833,
-       "recall": 0.714,
-       "f1": 0.769,
+       "precision": 1.0,
+       "recall": 0.571,
+       "f1": 0.727,
        "support": 7
       },
       "absent": {
@@ -1828,15 +1830,15 @@
      },
      "lift_or_elevator_sign": {
       "present": {
-       "precision": 0.833,
-       "recall": 0.833,
-       "f1": 0.833,
+       "precision": 1.0,
+       "recall": 0.667,
+       "f1": 0.8,
        "support": 6
       },
       "absent": {
-       "precision": 1.0,
+       "precision": 0.5,
        "recall": 1.0,
-       "f1": 1.0,
+       "f1": 0.667,
        "support": 1
       }
      },
@@ -1856,9 +1858,9 @@
      },
      "accessible_toilet_sign": {
       "present": {
-       "precision": 0.75,
-       "recall": 0.6,
-       "f1": 0.667,
+       "precision": 0.4,
+       "recall": 0.4,
+       "f1": 0.4,
        "support": 5
       },
       "absent": {
@@ -1898,9 +1900,9 @@
      },
      "accessible_internal_movement": {
       "present": {
-       "precision": 0.8,
-       "recall": 0.8,
-       "f1": 0.8,
+       "precision": 1.0,
+       "recall": 0.4,
+       "f1": 0.571,
        "support": 5
       },
       "absent": {
@@ -1912,9 +1914,9 @@
      },
      "accessible_seating": {
       "present": {
-       "precision": 0.5,
+       "precision": 0.667,
        "recall": 0.5,
-       "f1": 0.5,
+       "f1": 0.571,
        "support": 4
       },
       "absent": {
@@ -1931,50 +1933,50 @@
    {
     "epoch": 1,
     "thresholds": {
-     "about": 0.15,
-     "feature": 0.85
+     "about": 0.25,
+     "feature": 0.7
     },
-    "validation_f1": 0.698
+    "validation_f1": 0.723
    },
    {
     "epoch": 2,
     "thresholds": {
-     "about": 0.1,
-     "feature": 0.75
+     "about": 0.25,
+     "feature": 0.85
     },
-    "validation_f1": 0.698
+    "validation_f1": 0.75
    },
    {
     "epoch": 3,
     "thresholds": {
-     "about": 0.8,
-     "feature": 0.9
+     "about": 0.6,
+     "feature": 0.75
     },
-    "validation_f1": 0.691
+    "validation_f1": 0.739
    },
    {
     "epoch": 4,
     "thresholds": {
-     "about": 0.85,
-     "feature": 0.35
+     "about": 0.6,
+     "feature": 0.9
     },
-    "validation_f1": 0.709
+    "validation_f1": 0.748
    },
    {
     "epoch": 5,
     "thresholds": {
      "about": 0.6,
-     "feature": 0.65
+     "feature": 0.9
     },
-    "validation_f1": 0.73
+    "validation_f1": 0.747
    },
    {
     "epoch": 6,
     "thresholds": {
-     "about": 0.45,
-     "feature": 0.65
+     "about": 0.4,
+     "feature": 0.35
     },
-    "validation_f1": 0.728
+    "validation_f1": 0.757
    }
   ]
  },

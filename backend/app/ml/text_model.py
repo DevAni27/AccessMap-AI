@@ -78,20 +78,46 @@ class NLIScorer:
         self.tokenizer.save_pretrained(path)
 
 
+LABEL_SMOOTHING = 0.1
+AVERAGE_FROM = 2
+
+
+def _float_state(model) -> dict:
+    return {k: v.detach().float().cpu().clone() for k, v in model.state_dict().items() if v.dtype.is_floating_point}
+
+
+def _load(model, state: dict) -> None:
+    current = model.state_dict()
+    model.load_state_dict({k: v.to(current[k].device, current[k].dtype) for k, v in state.items()}, strict=False)
+
+
 def fine_tune(scorer: NLIScorer, pairs: list[Pair], epochs: int, lr: float = 2e-5, batch_size: int = 16,
-              seed: int = 13, on_epoch=None) -> None:
+              seed: int = 13, on_epoch=None, label_smoothing: float = LABEL_SMOOTHING,
+              average_from: int | None = AVERAGE_FROM) -> None:
     """Plain PyTorch loop. The labels are mostly "neutral" (a sentence states
     one or two features out of ten), so the loss weighs classes by inverse
     frequency, otherwise "neutral for everything" is the easy minimum.
-    on_epoch(epoch) is called after every epoch (validation hook)."""
+    on_epoch(epoch) is called after every epoch (validation hook).
+
+    Two things make the result depend less on luck (with 400 sentences, one
+    changed label used to move test F1 between 0.70 and 0.81):
+      * label smoothing: the model is not pushed to probabilities of exactly
+        0 or 1, so the thresholds chosen on cross-validation models still
+        fit the final model;
+      * weight averaging: from epoch `average_from` on, the model is the
+        running average of its weights after each epoch (checkpoint
+        averaging), a flatter and steadier solution than the last step.
+        The validation hook sees the averaged model, and so does the caller
+        at the end, so what is validated is what is deployed."""
     import torch
     random.seed(seed)
     torch.manual_seed(seed)
+    average, averaged = None, 0
     counts = {n: sum(p.nli_label == n for p in pairs) for n in NLI_LABELS}
     weight = torch.zeros(len(NLI_LABELS))
     for n in NLI_LABELS:
         weight[scorer.index[n]] = len(pairs) / (len(NLI_LABELS) * max(1, counts[n]))
-    loss_fn = torch.nn.CrossEntropyLoss(weight=weight.to(scorer.device))
+    loss_fn = torch.nn.CrossEntropyLoss(weight=weight.to(scorer.device), label_smoothing=label_smoothing)
     opt = torch.optim.AdamW(scorer.model.parameters(), lr=lr, weight_decay=0.01)
     steps = epochs * math.ceil(len(pairs) / batch_size)
     warm = max(1, steps // 10)
@@ -115,7 +141,21 @@ def fine_tune(scorer: NLIScorer, pairs: list[Pair], epochs: int, lr: float = 2e-
             opt.zero_grad()
             total += loss.item() * len(batch)
         print(f"    epoch {epoch}/{epochs}: loss {total / len(order):.3f}")
-        if on_epoch:
+        if average_from and epoch >= average_from:
+            state = _float_state(scorer.model)
+            averaged += 1
+            if average is None:
+                average = state
+            else:
+                for k in average:
+                    average[k] += (state[k] - average[k]) / averaged
+            raw = state if epoch < epochs or on_epoch else None
+            _load(scorer.model, average)
+            if on_epoch:
+                on_epoch(epoch)
+            if epoch < epochs:
+                _load(scorer.model, raw)          # training continues from its own weights
+        elif on_epoch:
             on_epoch(epoch)
 
 

@@ -92,8 +92,40 @@ def pairs_for_row(row: dict, with_labels: bool = True) -> list[Pair]:
     return pairs
 
 
-def training_pairs(rows: list[dict]) -> list[Pair]:
-    return [p for r in rows for p in pairs_for_row(r)]
+SWAPS_PER_SENTENCE = 2
+
+
+def swapped_about_pairs(rows: list[dict], per_sentence: int = SWAPS_PER_SENTENCE, seed: int = 7) -> list[Pair]:
+    """Contrastive ABOUT pairs (place-swap augmentation). A sentence that is
+    about its place AND names it ("... at Ruby Hall Clinic, Pune ...") is
+    asked about another place of the same kind, whose name it does not
+    contain: "not about it". Without these the model can learn that a
+    certain kind of text is about the place in question whatever the name
+    says (the same Ruby Hall listing was labelled "not about Red blood
+    hospital" and the model then rejected it for Ruby Hall itself)."""
+    rng = random.Random(seed)
+    places: dict[str, dict[str, str]] = {}           # category -> place_key -> place_name
+    for r in rows:
+        places.setdefault(r.get("category") or "place", {})[r["place_key"]] = r["place_name"]
+    pairs = []
+    for r in rows:
+        own = name_words(r["place_name"])
+        text = r["text"].lower()
+        if not r["about"] or not own or not any(w in text for w in own):
+            continue
+        others = [(k, n) for k, n in places.get(r.get("category") or "place", {}).items()
+                  if k != r["place_key"] and name_words(n) and not any(w in text for w in name_words(n))
+                  and not (name_words(n) & own)]
+        for key, name in rng.sample(others, min(per_sentence, len(others))):
+            other = {**r, "place_name": name, "place_key": key}
+            pairs.append(Pair(about_premise(other), about_hypothesis(other), "contradiction",
+                              f"{r.get('id', '')}~{key}", "about"))
+    return pairs
+
+
+def training_pairs(rows: list[dict], swaps: int = 0) -> list[Pair]:
+    pairs = [p for r in rows for p in pairs_for_row(r)]
+    return pairs + (swapped_about_pairs(rows, swaps) if swaps else [])
 
 
 # ── decisions ─────────────────────────────────────────────────────────────
@@ -228,6 +260,22 @@ def evaluate(rows: list[dict], preds: list[Prediction]) -> dict:
     e2e = [(r["labels"] if r["about"] else none, p.labels) for r, p in zip(rows, preds)]
     return {"n_sentences": n, "about": about_scores,
             "features_given_about": score(given), "end_to_end": score(e2e)}
+
+
+def choose_epoch(history: list[dict]) -> dict:
+    """The epoch count to deploy, from cross-validation only. Validation F1
+    jumps around from epoch to epoch on 400 sentences (Dec 11: 0.685, 0.746,
+    0.697, 0.735, 0.737, 0.743), and taking the single best picked a lucky
+    spike at 2 epochs whose test F1 was 0.70. So each epoch is judged by the
+    mean of itself and its neighbours: a stable region, not a spike. Ties go
+    to its own score, then to fewer epochs."""
+    scores = {h["epoch"]: h["validation_f1"] for h in history}
+
+    def smoothed(e: int) -> float:
+        near = [scores[k] for k in (e - 1, e, e + 1) if k in scores]
+        return sum(near) / len(near)
+
+    return max(history, key=lambda h: (round(smoothed(h["epoch"]), 4), h["validation_f1"], -h["epoch"]))
 
 
 def place_folds(rows: list[dict], k: int = 4, seed: int = 11) -> list[list[dict]]:

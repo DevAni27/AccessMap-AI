@@ -106,3 +106,48 @@ def test_folds_hold_out_whole_places_and_spread_off_topic_rows():
     assert keys[0].isdisjoint(keys[1])
     assert all(any(not r["about"] for r in f) for f in folds)        # p0 and p1 in different folds
     assert tt.place_folds(rows, k=2) == folds                         # deterministic
+
+
+def test_place_swap_pairs_teach_that_the_name_matters():
+    rows = [
+        row("Ramps at Amanora Mall entrances.", place="Amanora Mall", key="amanora"),
+        row("Lifts to every floor.", place="Seasons Mall", key="seasons"),             # does not name its place
+        row("Seasons Mall has wide corridors.", about=False, place="Seasons Mall", key="seasons"),  # not about it
+        row("Phoenix Marketcity has ramps.", place="Phoenix Marketcity", key="phoenix"),
+        row("Nice food.", place="Cafe Good Luck", key="goodluck") | {"category": "restaurant"},
+    ]
+    swaps = tt.swapped_about_pairs(rows, per_sentence=5)
+    asked = {(p.row_id.split("~")[0], p.hypothesis) for p in swaps}
+    assert all(p.task == "about" and p.nli_label == "contradiction" for p in swaps)
+    # only sentences that are about their place and name it; only other places of the same kind
+    assert asked == {
+        ("Ramps at", "This text is about Seasons Mall, a mall in Pune."),
+        ("Ramps at", "This text is about Phoenix Marketcity, a mall in Pune."),
+        ("Phoenix ", "This text is about Amanora Mall, a mall in Pune."),
+        ("Phoenix ", "This text is about Seasons Mall, a mall in Pune."),
+    }
+    assert swaps[0].premise == "A web page: Ramps at Amanora Mall entrances."
+    assert len(tt.swapped_about_pairs(rows, per_sentence=1)) == 2
+
+
+def test_a_place_named_in_the_sentence_is_never_the_swap():
+    rows = [row("Ruby Hall Clinic, near Jehangir Hospital, has ramps.", place="Ruby Hall Clinic", key="ruby"),
+            row("x", place="Jehangir Hospital", key="jehangir"), row("y", place="Deenanath Hospital", key="dmh")]
+    hyps = {p.hypothesis for p in tt.swapped_about_pairs(rows, per_sentence=5)}
+    assert hyps == {"This text is about Deenanath Hospital, a mall in Pune."}
+
+
+def test_training_pairs_add_swaps_only_when_asked():
+    rows = [row("Ramps at Amanora Mall.", place="Amanora Mall", key="a"), row("Phoenix Marketcity ramps.",
+                                                                               place="Phoenix Marketcity", key="p")]
+    assert len(tt.training_pairs(rows)) == 22
+    assert len(tt.training_pairs(rows, swaps=2)) == 24
+
+
+def test_the_epoch_is_chosen_from_a_stable_region_not_a_spike():
+    dec11 = [0.685, 0.746, 0.697, 0.735, 0.737, 0.743]
+    history = [{"epoch": e, "validation_f1": f} for e, f in enumerate(dec11, start=1)]
+    assert tt.choose_epoch(history)["epoch"] == 6                    # not the 2-epoch spike
+    round3 = [0.70, 0.70, 0.69, 0.71, 0.73, 0.73]
+    assert tt.choose_epoch([{"epoch": e, "validation_f1": f} for e, f in enumerate(round3, 1)])["epoch"] == 6
+    assert tt.choose_epoch([{"epoch": 1, "validation_f1": 0.5}])["epoch"] == 1

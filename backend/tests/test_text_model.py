@@ -56,8 +56,29 @@ def test_fine_tuning_lowers_the_loss_and_calls_the_epoch_hook(tiny):
             return torch.nn.functional.cross_entropy(s.model(**s._encode(pairs)).logits, target).item()
 
     before = loss()
-    tm.fine_tune(s, pairs, epochs=3, lr=5e-3, batch_size=8, on_epoch=seen.append)
+    tm.fine_tune(s, pairs, epochs=3, lr=5e-3, batch_size=8, on_epoch=seen.append, label_smoothing=0.0,
+                 average_from=None)
     assert seen == [1, 2, 3] and loss() < before
+
+
+def test_weight_averaging_is_what_is_validated_and_deployed(tiny):
+    """The run with averaging follows the same trajectory as the plain run;
+    the hook and the final model see the running mean of the epoch-end weights."""
+    pairs = training_pairs(rows()) * 4
+    key = "classifier.weight"
+
+    def run(average_from):
+        s = tm.NLIScorer(str(tiny), device="cpu")
+        seen = {}
+        tm.fine_tune(s, pairs, epochs=3, lr=5e-3, batch_size=8, average_from=average_from,
+                     on_epoch=lambda e: seen.__setitem__(e, s.model.state_dict()[key].clone()))
+        return seen, s.model.state_dict()[key].clone()
+
+    raw, raw_final = run(None)
+    avg, avg_final = run(2)
+    assert torch.allclose(avg[1], raw[1]) and torch.allclose(avg[2], raw[2])       # nothing to average yet
+    assert torch.allclose(avg[3], (raw[2] + raw[3]) / 2, atol=1e-6)
+    assert torch.allclose(avg_final, avg[3]) and torch.allclose(raw_final, raw[3])
 
 
 def test_the_saved_model_reads_sentences_with_its_thresholds(tiny, tmp_path):
