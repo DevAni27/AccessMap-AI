@@ -42,18 +42,49 @@ def collect_evidence(db: Session, location: Location, progress=None) -> Evidence
     except Exception as e:
         raise ServiceError(502, f"Web evidence retrieval failed: {e}")
 
+    earlier = (db.query(Evidence).filter(Evidence.location_id == location.id)
+               .order_by(Evidence.created_at.desc(), Evidence.id.desc()).all())
+    snippets, sentences, images, status = merge_runs(
+        result.text_snippets, [s.model_dump() for s in result.sentences], result.image_urls,
+        dict(result.source_status), earlier)
     row = Evidence(
         location_id=location.id,
         osm_tags=[tag.model_dump() for tag in result.osm_tags],
-        image_urls=result.image_urls,
-        text_snippets=result.text_snippets,
-        source_status=result.source_status,
-        sentences=[s.model_dump() for s in result.sentences],
+        image_urls=images,
+        text_snippets=snippets,
+        source_status=status,
+        sentences=sentences,
     )
     db.add(row)
     db.commit()
     db.refresh(row)
     return row
+
+
+def merge_runs(snippets: list[str], sentences: list[dict], images: list[str], status: dict[str, str],
+               earlier: list[Evidence]) -> tuple[list[str], list[dict], list[str], dict[str, str]]:
+    """Evidence accumulates: a page found in an earlier run is still evidence
+    even if today's search no longer returns it. New items come first; earlier
+    ones are added once each (snippets by text, sentences by text + page,
+    photos by URL). Map tags are not merged: the current map is the truth."""
+    snippets, sentences, images = list(snippets), list(sentences), list(images)
+    seen_snip, seen_sent, seen_img = set(snippets), {(x.get("text"), x.get("url")) for x in sentences}, set(images)
+    kept = {"snippets": 0, "sentences": 0, "photos": 0}
+    for row in earlier:
+        for t in row.text_snippets or []:
+            if t not in seen_snip:
+                seen_snip.add(t); snippets.append(t); kept["snippets"] += 1
+        for x in row.sentences or []:
+            key = (x.get("text"), x.get("url"))
+            if key not in seen_sent:
+                seen_sent.add(key); sentences.append(x); kept["sentences"] += 1
+        for u in row.image_urls or []:
+            if u not in seen_img:
+                seen_img.add(u); images.append(u); kept["photos"] += 1
+    if any(kept.values()):
+        status["earlier_runs"] = (f"ok: kept {kept['sentences']} sentences, {kept['snippets']} snippets and "
+                                  f"{kept['photos']} photos found by {len(earlier)} earlier run(s)")
+    return snippets, sentences, images, status
 
 
 def to_web_evidence(row: Evidence) -> WebEvidenceOutput:

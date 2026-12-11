@@ -32,77 +32,274 @@ FEATURE_ORDER = [
     "accessible_internal_movement", "accessible_seating",
 ]
 SOURCE_NAMES = {"osm": "OpenStreetMap", "text": "Web text", "image": "Photos", "user": "Visitors"}
-CATEGORY_ICONS = {"hospital": "🏥", "mall": "🛍️", "restaurant": "🍽️", "college": "🎓", "tourist_attraction": "🏛️"}
+CATEGORY_ICONS: dict = {}   # no emoji icons in the UI
 
-st.set_page_config(page_title="AccessMap AI", page_icon="♿", layout="wide")
+st.set_page_config(page_title="AccessMap AI · How accessible is it, really?", page_icon="♿", layout="wide",
+                   initial_sidebar_state="collapsed")
 
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap');
 :root {
-  --brand: #0f766e; --brand-2: #14b8a6; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0;
-  --bg: #f8fafc; --card: #ffffff; --good: #16a34a; --mid: #d97706; --bad: #dc2626; --none: #94a3b8;
+  --bg: #f5f3ef; --surface: #ffffff; --ink: #141414; --body: #3d3d3a; --muted: #77746e;
+  --line: #e6e2da; --line-2: #d4cec2; --brand: #0e5e4f; --brand-2: #14806b; --brand-soft: #e6f0ec;
+  --good: #1f8a4c; --mid: #c27a12; --bad: #c0392b; --none: #a8a49b;
+  --serif: 'Fraunces', Georgia, serif; --sans: 'Inter', system-ui, -apple-system, sans-serif;
 }
-html, body, [class*="css"], .stMarkdown, .stButton button { font-family: 'Inter', sans-serif; }
-.block-container { padding-top: 1.2rem; max-width: 1180px; }
-h1, h2, h3 { color: var(--ink); letter-spacing: -0.02em; }
-.muted { color: var(--muted); font-size: 0.9rem; }
+html { font-size: 17px; }
+html, body, .stApp, .stMarkdown, button, input, textarea, select, [class*="css"] { font-family: var(--sans) !important; }
+.stApp { background: var(--bg) !important; }
+.block-container { padding-top: 0 !important; padding-bottom: 3rem; max-width: 1180px; }
+h1, h2, h3, h4 { color: var(--ink); letter-spacing: -0.015em; }
+.stMarkdown p { color: var(--body); }
+.muted { color: var(--muted); font-size: .95rem; }
+.serif { font-family: var(--serif) !important; }
 
-.hero { background: linear-gradient(135deg, #0f766e 0%, #0e7490 55%, #1e40af 100%); color: white;
-        border-radius: 18px; padding: 26px 30px 20px; margin-bottom: 14px; }
-.hero h1 { color: white; margin: 0; font-size: 2.1rem; font-weight: 800; }
-.hero p { color: #ccfbf1; margin: 6px 0 0; font-size: 1.02rem; }
+/* not a Streamlit app: no chrome, no fade while the page updates */
+#MainMenu, footer, header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
+[data-testid="stStatusWidget"], .stAppDeployButton, section[data-testid="stSidebar"],
+[data-testid="collapsedControl"], [data-testid="stSidebarCollapsedControl"], [data-testid="InputInstructions"] { display: none !important; }
+[data-stale="true"], [data-stale="true"] * { opacity: 1 !important; filter: none !important; transition: none !important; }
+.stApp * { animation-duration: 0s; }
+/* while the app is working: a thin moving bar at the top of the window */
+.stApp[data-test-script-state="running"]::before { content: ""; position: fixed; top: 0; left: 0; height: 3px; width: 32%;
+  z-index: 100000; background: linear-gradient(90deg, transparent, var(--brand-2), var(--brand)); border-radius: 0 3px 3px 0;
+  animation: amload 1.05s ease-in-out infinite !important; }
+@keyframes amload { 0% { transform: translateX(-100%); } 100% { transform: translateX(320%); } }
+.pulse { animation-duration: 1s !important; }
 
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px;
-        box-shadow: 0 1px 2px rgba(15,23,42,.04); margin-bottom: 12px; }
-.chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 600;
+/* controls */
+.stButton > button, .stLinkButton > a, .stFormSubmitButton > button, [data-testid="stPopover"] > div > button {
+  border-radius: 10px !important; border: 1px solid var(--line-2) !important; background: var(--surface) !important;
+  color: var(--ink) !important; font-weight: 500 !important; box-shadow: none !important; min-height: 42px; }
+.stButton > button:hover, .stLinkButton > a:hover, [data-testid="stPopover"] > div > button:hover {
+  border-color: var(--ink) !important; }
+.stButton > button[kind^="primary"], .stFormSubmitButton > button[kind^="primary"],
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {
+  background: var(--ink) !important; color: #fff !important; border-color: var(--ink) !important; }
+.stButton > button[kind^="primary"]:hover, .stFormSubmitButton > button[kind^="primary"]:hover,
+[data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover {
+  background: #2b2b2b !important; }
+.stButton > button p, .stLinkButton > a p, .stFormSubmitButton > button p { font-weight: 500 !important; }
+[data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="textarea"] {
+  border-radius: 10px !important; border: 1px solid var(--line-2) !important; background: var(--surface) !important; }
+[data-baseweb="input"]:focus-within, [data-baseweb="select"] > div:focus-within {
+  border-color: var(--ink) !important; box-shadow: none !important; }
+*:focus-visible { outline: 2px solid var(--brand) !important; outline-offset: 2px; }
+.stTabs [data-baseweb="tab-list"] { gap: 4px; border-bottom: 1px solid var(--line); margin-top: 6px; }
+.stTabs [data-baseweb="tab"] p { font-size: 1.02rem !important; font-weight: 500; letter-spacing: -.005em; }
+.stTabs [data-baseweb="tab"]:hover { color: var(--ink) !important; }
+.stTabs [aria-selected="true"] p { font-weight: 600; }
+.stTabs [data-baseweb="tab"] { padding: 14px 4px; margin-right: 22px; font-weight: 500; color: var(--muted);
+  background: transparent; }
+.stTabs [aria-selected="true"] { color: var(--ink) !important; }
+.stTabs [data-baseweb="tab-highlight"] { background: var(--ink) !important; height: 2px; }
+.stTabs [data-baseweb="tab-border"] { display: none; }
+[data-testid="stExpander"] details { border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+[data-testid="stFileUploaderDropzone"] { border-radius: 14px; border: 1px dashed var(--line-2); background: var(--surface); }
+[data-testid="stAlert"] { border-radius: 12px; }
+div[data-testid="stDataFrame"] { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.stCheckbox label p { font-size: .95rem; color: var(--muted) !important; }
+
+/* navbar */
+.st-key-navbar { position: sticky; top: 0; z-index: 1000; background: rgba(245,243,239,.92);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+  margin: 0 0 8px; padding: 16px 0 14px; box-shadow: 0 0 0 100vmax rgba(245,243,239,.92); clip-path: inset(0 -100vmax); }
+.st-key-navbar [data-testid="stHorizontalBlock"] { align-items: center; gap: .5rem; }
+.st-key-navbar .stButton > button {
+  border: none !important; background: transparent !important; color: var(--muted) !important; min-height: 38px;
+  padding: 0 10px; }
+.st-key-navbar .stButton > button p { font-size: 1.04rem; font-weight: 500; }
+.st-key-navbar .stButton > button:hover { color: var(--ink) !important; }
+.st-key-navbar .stButton > button[kind^="primary"], .st-key-navbar [data-testid="stBaseButton-primary"] {
+  background: transparent !important; color: var(--ink) !important; border: none !important;
+  box-shadow: inset 0 -2px 0 var(--ink) !important; border-radius: 0 !important; }
+.st-key-navbar [data-baseweb="select"] > div { min-height: 38px; font-size: .9rem; }
+.tick { display:inline-grid; place-items:center; width:18px; height:18px; border-radius:50%; font-size:.7rem; font-weight:700; color:#fff; background: var(--good); }
+.tick.skip { background: var(--none); } .tick.bad { background: var(--bad); }
+.brand { display: flex; align-items: center; gap: 11px; white-space: nowrap; }
+.brand svg.mark { width: 40px; height: 40px; flex: none; display: block; box-shadow: 0 4px 12px -4px rgba(14,94,79,.55); border-radius: 11px; }
+a.brand .ai { font-family: var(--sans); font-size: .72rem; font-weight: 700; letter-spacing: .08em; color: var(--brand) !important;
+  background: var(--brand-soft); border: 1px solid #cfe3db; padding: 2px 7px; border-radius: 6px; margin-left: -3px; position: relative; top: -1px; }
+.st-key-profilepick [data-testid="stPopover"] button, .st-key-a11ypick [data-testid="stPopover"] button {
+  border: 1px solid var(--line-2) !important; background: var(--surface) !important; color: var(--ink) !important;
+  border-radius: 10px !important; min-height: 42px; justify-content: space-between; box-shadow: 0 1px 2px rgba(20,20,20,.04); }
+.st-key-profilepick [data-testid="stPopover"] button:hover, .st-key-a11ypick [data-testid="stPopover"] button:hover { border-color: var(--ink) !important; }
+.st-key-profilepick [data-testid="stPopover"] button p, .st-key-a11ypick [data-testid="stPopover"] button p { font-size: .98rem !important; font-weight: 500; }
+[data-testid="stPopoverBody"] { border-radius: 14px !important; border: 1px solid var(--line) !important; box-shadow: 0 18px 40px -12px rgba(20,20,20,.22) !important; padding: 18px 18px 10px !important; width: 360px !important; max-width: 92vw !important; }
+.pp-head { font-family: var(--serif); font-weight: 600; font-size: 1.15rem; color: var(--ink); }
+.pp-sub { color: var(--muted); font-size: .88rem; margin: 2px 0 10px; }
+[data-testid="stPopoverBody"] [role="radiogroup"] label { padding: 8px 0; }
+[data-testid="stPopoverBody"] [role="radiogroup"] label p { font-weight: 600; color: var(--ink); }
+[data-testid="stPopoverBody"] [data-testid="stCaptionContainer"] p, [data-testid="stPopoverBody"] .stCaption { font-size: .84rem !important; color: var(--muted) !important; }
+a.brand, a.brand * { color: var(--ink) !important; text-decoration: none !important; }
+a.brand .mark { color: #fff !important; }
+.brand .mark { color: #fff !important; width: 32px; height: 32px; border-radius: 8px; background: var(--brand); color: #fff;
+  display: grid; place-items: center; font-family: var(--serif); font-weight: 700; font-size: 18px; }
+.brand .word { font-family: var(--serif); font-weight: 600; font-size: 1.5rem; color: var(--ink); letter-spacing: -.01em; }
+.st-key-navbar [data-testid="stMarkdownContainer"] p, .st-key-navbar .stMarkdown { margin: 0 !important; }
+.st-key-navbar [data-testid="stElementContainer"] { margin: 0 !important; }
+.st-key-navbar [data-testid="stPopover"] button { white-space: nowrap; padding: 0 12px !important; }
+.st-key-navbar [data-testid="stPopover"] button p { white-space: nowrap; }
+.st-key-navbar [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.navlabel { line-height: 42px; text-align: right; color: var(--muted); font-size: .92rem; white-space: nowrap; }
+
+/* home */
+.hero { text-align: center; padding: 72px 0 8px; }
+.hero .eyebrow { font-size: .76rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--brand); }
+.hero h1 { font-family: var(--serif) !important; font-weight: 600; font-size: 4.3rem; line-height: 1.02;
+  letter-spacing: -.03em; margin: 18px 0 18px; color: var(--ink); }
+.hero h1 em { font-style: italic; color: var(--brand); font-weight: 500; }
+.hero p { font-size: 1.2rem; color: var(--muted); max-width: 600px; margin: 0 auto; line-height: 1.6; }
+.st-key-herosearch { max-width: 680px; margin: 34px auto 0; }
+.st-key-herosearch [data-testid="stForm"] { background: var(--surface); border: 1px solid var(--line-2) !important;
+  border-radius: 16px; padding: 8px 8px 8px 10px; box-shadow: 0 12px 32px rgba(20,20,20,.06); }
+.st-key-herosearch [data-testid="stForm"] [data-baseweb="input"] { border: none !important; background: transparent !important;
+  min-height: 46px; }
+.st-key-herosearch [data-testid="stForm"] input { font-size: 1.05rem; }
+.st-key-herosearch [data-testid="stForm"] [data-testid="stHorizontalBlock"] { align-items: center; }
+.st-key-herosearch .stFormSubmitButton > button { min-height: 46px; border-radius: 11px !important; }
+.st-key-herosearch [data-testid="stForm"] [data-baseweb="input"] > div,
+.st-key-herosearch [data-testid="stForm"] input { background: transparent !important; }
+.st-key-herosearch .stCheckbox { margin: 12px 0 0 10px; }
+.st-key-herosearch .stCheckbox label p { color: var(--muted) !important; font-size: .88rem; }
+.try { text-align: center; margin: 26px 0 0; font-size: .95rem; color: var(--muted); line-height: 2.4; }
+.try a { color: var(--ink) !important; text-decoration: none; border: 1px solid var(--line-2); border-radius: 999px;
+  padding: 6px 14px; margin: 0 3px; background: var(--surface); white-space: nowrap; }
+.try a:hover { border-color: var(--ink); }
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 18px; margin: 70px 0 0; }
+.stats div { padding: 24px 16px; text-align: center; border-left: 1px solid var(--line); }
+.stats div:first-child { border-left: none; }
+.stats b { display: block; font-family: var(--serif); font-weight: 600; font-size: 2.2rem; color: var(--ink); line-height: 1.1; }
+.stats span { font-size: .86rem; color: var(--muted); }
+.section { margin: 84px 0 0; }
+.section .kicker { font-size: .76rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--brand); }
+.section h2 { font-family: var(--serif) !important; font-weight: 600; font-size: 2.3rem; margin: 10px 0 8px;
+  letter-spacing: -.02em; }
+.section .sub { color: var(--muted); max-width: 620px; margin-bottom: 30px; font-size: 1.02rem; line-height: 1.6; }
+.features { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
+.features > div { padding: 28px 28px 30px 0; border-bottom: 1px solid var(--line); }
+.features .n { font-family: var(--serif); color: var(--brand); font-size: 1rem; font-weight: 600; }
+.features b { display: block; font-size: 1.15rem; color: var(--ink); font-weight: 600; margin: 10px 0 8px; }
+.features span { color: var(--muted); font-size: 1rem; line-height: 1.6; }
+.flow2 { display: grid; grid-template-columns: repeat(6, 1fr); position: relative; }
+.flow2:before { content: ""; position: absolute; top: 19px; left: 8%; right: 8%; height: 1px; background: var(--line-2); }
+.flow2 > div { text-align: center; position: relative; padding: 0 8px; }
+.flow2 .dot { width: 38px; height: 38px; border-radius: 50%; margin: 0 auto 14px; background: var(--surface);
+  border: 1px solid var(--line-2); display: grid; place-items: center; font-family: var(--serif); font-weight: 600;
+  color: var(--ink); }
+.flow2 b { display: block; color: var(--ink); font-weight: 600; font-size: 1rem; }
+.flow2 span { color: var(--muted); font-size: .88rem; line-height: 1.5; display: block; margin-top: 4px; }
+.foot { margin: 90px 0 0; padding: 26px 0 0; border-top: 1px solid var(--line); display: flex;
+  justify-content: space-between; color: var(--muted); font-size: .82rem; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 900px) { .features, .flow2 { grid-template-columns: 1fr 1fr; } .stats { grid-template-columns: 1fr 1fr; }
+  .hero h1 { font-size: 2.6rem; } .flow2:before { display: none; } }
+
+/* place page */
+.crumbs { font-size: .92rem; color: var(--muted); margin: 26px 0 10px; }
+.crumbs a { color: var(--muted) !important; text-decoration: none; }
+.crumbs a:hover { color: var(--ink) !important; }
+.ptitle { font-family: var(--serif); font-size: 2.9rem; font-weight: 600; line-height: 1.08; margin: 0 0 8px;
+  color: var(--ink); letter-spacing: -.02em; }
+.verdict { font-family: var(--serif); font-size: 1.55rem; font-weight: 600; margin: 18px 0 4px; letter-spacing: -.01em; }
+.verdict.good { color: var(--good); } .verdict.mid { color: var(--mid); } .verdict.bad { color: var(--bad); } .verdict.none { color: var(--muted); }
+.verdict span { color: var(--muted); font-family: var(--sans); font-size: 1rem; font-weight: 400; letter-spacing: 0; }
+.glance { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0 10px; }
+.glance > div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.glance h5 { margin: 0 0 8px !important; padding: 0 !important; font-size: .78rem !important; font-weight: 600; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--muted) !important; font-family: var(--sans) !important; }
+.glance .it { display: flex; gap: 8px; align-items: flex-start; font-size: .95rem; color: var(--ink); padding: 3px 0; line-height: 1.4; }
+.glance .it i { font-style: normal; flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-size: .68rem; font-weight: 700; color: #fff; margin-top: 2px; }
+.glance .ok i { background: var(--good); } .glance .no i { background: var(--bad); } .glance .q i { background: var(--mid); }
+.glance .un i { background: transparent; border: 1.5px dashed #c9c3b8; }
+.glance .it.un { color: var(--muted); }
+.glance .empty { color: var(--muted); font-size: .92rem; }
+.basis { color: var(--muted); font-size: .88rem; margin-top: 4px; }
+.basis b { color: var(--body); font-weight: 600; }
+.cardnote { text-align: center; font-size: .85rem; border-radius: 10px; padding: 7px 10px; margin: 0 0 12px; }
+.cardnote.low { background: #fbf3e4; color: #7a4d0b; } .cardnote.insufficient { background: #f1efea; color: var(--muted); }
+.nextstep { display: flex; justify-content: space-between; align-items: center; gap: 16px; background: var(--brand-soft);
+  border: 1px solid #cfe3db; border-radius: 14px; padding: 14px 18px; margin: 18px 0 4px; color: var(--ink); font-size: .98rem; }
+.nextstep small { color: var(--brand); font-weight: 600; white-space: nowrap; }
+.tabintro { color: var(--muted); font-size: .95rem; margin: 6px 0 14px; }
+.src { display: inline-block; font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--brand);
+  background: var(--brand-soft); border-radius: 6px; padding: 1px 7px; margin-right: 6px; position: relative; top: -1px; }
+details.more { margin-top: 8px; } details.more summary { cursor: pointer; color: var(--brand); font-size: .9rem; font-weight: 500; list-style: none; }
+details.more summary::-webkit-details-marker { display: none; } details.more summary:before { content: "+ "; }
+details.more[open] summary:before { content: "– "; }
+.feature .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.feature .head b { font-size: 1.05rem; margin-right: 4px; }
+@media (max-width: 800px) { .glance { grid-template-columns: 1fr; } }
+.lede { font-size: 1.08rem; color: var(--body); line-height: 1.65; margin: 16px 0 6px; }
+.st-key-scorecard { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px 16px 8px; margin-top: 26px; }
+.st-key-scorecard { box-sizing: border-box; }
+.st-key-scorecard [data-testid="stTooltipHoverTarget"], .st-key-scorecard button, .st-key-scorecard [data-testid="stElementContainer"], .st-key-scorecard [data-testid="stElementContainer"] > div, .st-key-scorecard .stButton, .st-key-scorecard .stLinkButton,
+.st-key-scorecard [data-testid="stHorizontalBlock"] { width: 100% !important; max-width: 100% !important; }
+[data-testid="stAlertContentInfo"] { color: var(--body) !important; }
+[data-testid="stAlert"] > div { border-radius: 12px; }
+[data-testid="stAlert"]:has([data-testid="stAlertContentInfo"]) > div { background: var(--surface) !important; border: 1px solid var(--line); }
+.st-key-scorecard .stButton > button, .st-key-scorecard .stLinkButton > a { padding-left: 6px; padding-right: 6px;
+  white-space: nowrap; }
+.st-key-scorecard .stButton > button p, .st-key-scorecard .stLinkButton > a p { font-size: .95rem; white-space: nowrap; }
+.banner { border-radius: 12px; padding: 13px 16px; margin: 12px 0; font-size: .98rem; border: 1px solid; line-height: 1.55; }
+.banner.info { background: #f4f7f9; border-color: #dde6ec; color: #2c4a5a; }
+.banner.warn { background: #fbf6ea; border-color: #eedfb8; color: #6b4a0c; }
+.banner.rec { background: var(--brand-soft); border-color: #c9ded7; color: #0e4a3f; }
+.banner.grey { background: #f1efea; border-color: var(--line); color: var(--body); }
+.page-sub { color: var(--muted); margin: 0 0 18px; }
+
+/* shared pieces */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-bottom: 12px; }
+.chip { display: inline-block; padding: 3px 11px; border-radius: 999px; font-size: .82rem; font-weight: 500;
         margin: 2px 4px 2px 0; border: 1px solid transparent; }
-.chip.good { background: #dcfce7; color: #166534; } .chip.bad { background: #fee2e2; color: #991b1b; }
-.chip.mid { background: #fef3c7; color: #92400e; } .chip.none { background: #f1f5f9; color: #475569; }
-.chip.brand { background: #ccfbf1; color: #115e59; } .chip.outline { border-color: var(--line); color: var(--muted); }
-
-.stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
-.stat .v { font-size: 1.5rem; font-weight: 700; color: var(--ink); line-height: 1.1; }
-.stat .l { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-
-.bar-row { display: grid; grid-template-columns: 210px 1fr 48px; align-items: center; gap: 12px; margin: 9px 0; }
-.bar-label { font-size: .92rem; color: var(--ink); }
-.bar-label small { color: var(--muted); display: block; font-size: .75rem; }
-.bar { height: 12px; background: #f1f5f9; border-radius: 999px; overflow: hidden; }
+.chip.good { background: #e5f3ea; color: #17673a; } .chip.bad { background: #f8e6e3; color: #8e2a1f; }
+.chip.mid { background: #f8efdc; color: #7a4d0b; } .chip.none { background: #efede8; color: #5b5953; }
+.chip.brand { background: var(--brand-soft); color: var(--brand); } .chip.outline { border-color: var(--line-2); color: var(--muted); background: var(--surface); }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.stat .v { font-family: var(--serif); font-size: 1.5rem; font-weight: 600; color: var(--ink); line-height: 1.1; }
+.stat .l { font-size: .76rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-top: 3px; }
+.bar-row { display: grid; grid-template-columns: 230px 1fr 48px; align-items: center; gap: 16px; margin: 12px 0; }
+.bar-label { font-size: 1rem; color: var(--ink); }
+.bar-label small { color: var(--muted); display: block; font-size: .82rem; }
+.bar { height: 8px; background: #eeebe5; border-radius: 999px; overflow: hidden; }
 .bar > div { height: 100%; border-radius: 999px; }
-.bar-val { font-weight: 700; text-align: right; color: var(--ink); }
-
-.feature { border-left: 4px solid var(--none); }
+.bar-val { font-family: var(--serif); font-weight: 600; text-align: right; color: var(--ink); font-size: 1.05rem; }
+.feature { border-left: 3px solid var(--none); }
 .feature.good { border-left-color: var(--good); } .feature.bad { border-left-color: var(--bad); }
 .feature.mid { border-left-color: var(--mid); }
-.ev { font-size: .88rem; color: #334155; margin: 6px 0 0 2px; }
+.ev { font-size: .95rem; color: var(--body); margin: 8px 0 0 2px; line-height: 1.55; }
 .ev a { color: var(--brand); text-decoration: none; font-weight: 500; }
-.quote { color: #334155; font-style: italic; }
-
+.quote { color: var(--body); font-style: italic; }
 .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
-.flow .step { flex: 1 1 150px; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+.flow .step { flex: 1 1 150px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
               padding: 10px 12px; font-size: .84rem; }
 .flow .step b { display: block; color: var(--brand); margin-bottom: 3px; }
-
-.live .live-step { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 7px 0;
+.live .live-step { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 9px 0;
                    border-top: 1px solid var(--line); font-size: .92rem; }
 .live .live-step.running b { color: var(--brand); }
-.live .st { text-align: center; padding-top: 2px; }
-.pulse { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--brand-2);
+.live .st { display: flex; justify-content: center; padding-top: 4px; }
+.live .live-step.waiting b, .live .live-step.waiting .muted { color: #b4afa5 !important; }
+.ring { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 1.5px dashed #c9c3b8; box-sizing: border-box; }
+.live .pulse { margin-top: 3px; }
+.card.live { max-width: 760px; margin: 22px auto 0 !important; }
+.livehead { text-align: center; max-width: 760px; margin: 56px auto 4px; }
+.livehead .kicker { font-size: .76rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--brand); }
+.livehead h1 { font-family: var(--serif) !important; font-weight: 600; font-size: 2.6rem; margin: 10px 0 8px; padding: 0 !important; }
+.livehead p { color: var(--muted); font-size: 1.05rem; margin: 0; }
+.live .head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 6px; }
+.live .head b { font-size: 1.05rem; }
+.pulse { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--brand-2);
          animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.1); } }
-.cmp { width: 100%; border-collapse: collapse; font-size: .9rem; table-layout: fixed; }
+.cmp { width: 100%; border-collapse: collapse; font-size: .95rem; table-layout: fixed; }
 .cmp th:first-child { width: 30%; }
-.cmp th, .cmp td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: center; }
+.cmp th, .cmp td { padding: 10px; border-bottom: 1px solid var(--line); text-align: center; }
 .cmp th:first-child, .cmp td:first-child { text-align: left; color: var(--ink); }
-.cmp thead th { background: #f1f5f9; font-weight: 700; }
-.cmp td.best { background: #ecfdf5; font-weight: 700; }
-.cmp .mini { height: 8px; background: #f1f5f9; border-radius: 999px; overflow: hidden; margin-top: 4px; }
+.cmp thead th { background: #f1efea; font-weight: 600; }
+.cmp td.best { background: #edf6f1; font-weight: 600; }
+.cmp .mini { height: 6px; background: #eeebe5; border-radius: 999px; overflow: hidden; margin-top: 5px; }
 .cmp .mini > div { height: 100%; border-radius: 999px; }
-
-section[data-testid="stSidebar"] .stButton button { justify-content: flex-start; text-align: left;
-        border-radius: 10px; font-size: .88rem; }
-.stTabs [data-baseweb="tab"] { font-weight: 600; }
 </style>""", unsafe_allow_html=True)
 
 
@@ -144,7 +341,7 @@ def call(method: str, path: str, timeout: float = 30, **kw):
     return r.json()
 
 
-@st.cache_data(ttl=30, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False)
 def places(_refresh_token: int):
     return call("GET", "/places")
 
@@ -163,6 +360,12 @@ def profile_list():
         return call("GET", "/profiles")
     except BackendError:
         return [{"key": "wheelchair", "label": "Wheelchair user", "description": "", "weights": {}, "default": True}]
+
+
+@st.cache_data(ttl=900, show_spinner=False, max_entries=200)
+def cached_get(path: str, version: str, **params):
+    """A GET whose answer only changes when the assessment does (`version`)."""
+    return call("GET", path, timeout=60, params=params)
 
 
 def latest_assessment(location_id: str):
@@ -207,7 +410,7 @@ def band(score: float | None, level: str | None = None) -> str:
     return "good" if score >= 65 else "mid" if score >= 55 else "bad"
 
 
-BAND_COLOUR = {"good": "#16a34a", "mid": "#d97706", "bad": "#dc2626", "none": "#94a3b8"}
+BAND_COLOUR = {"good": "#1f8a4c", "mid": "#c27a12", "bad": "#c0392b", "none": "#a8a49b"}
 
 
 def gauge(score: float, level: str, confidence: float) -> str:
@@ -216,20 +419,20 @@ def gauge(score: float, level: str, confidence: float) -> str:
     colour = BAND_COLOUR[b]
     r, c = 54, 2 * 3.14159 * 54
     filled = c * max(0.0, min(score, 100.0)) / 100
-    label = "—" if b == "none" else f"{score:.0f}"
+    label = "—" if score is None else f"{score:.0f}"
     return f"""
 <div style="display:flex;flex-direction:column;align-items:center">
 <svg width="150" height="150" viewBox="0 0 140 140">
-  <circle cx="70" cy="70" r="{r}" fill="none" stroke="#eef2f7" stroke-width="14"/>
-  <circle cx="70" cy="70" r="{r}" fill="none" stroke="{colour}" stroke-width="14" stroke-linecap="round"
+  <circle cx="70" cy="70" r="{r}" fill="none" stroke="#eeebe5" stroke-width="10"/>
+  <circle cx="70" cy="70" r="{r}" fill="none" stroke="{colour}" stroke-width="10" stroke-linecap="round"
           stroke-dasharray="{filled:.1f} {c:.1f}" transform="rotate(-90 70 70)"/>
-  <text x="70" y="70" text-anchor="middle" font-family="Inter" font-size="38" font-weight="800" fill="#0f172a">{label}</text>
-  <text x="70" y="94" text-anchor="middle" font-family="Inter" font-size="12" fill="#64748b">out of 100</text>
+  <text x="70" y="78" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="42" font-weight="600" fill="#141414">{label}</text>
+  <text x="70" y="98" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#77746e">out of 100</text>
 </svg>
 <div class="muted">confidence {confidence:.0f}%</div></div>"""
 
 
-PROFILE_ICONS = {"wheelchair": "♿", "walker": "🧓", "stroller": "👶"}
+PROFILE_ICONS = {"wheelchair": "Wheelchair", "walker": "Walker", "stroller": "Stroller"}
 
 
 def for_profile(entity: dict, profile: str | None = None) -> tuple[float | None, float | None, str]:
@@ -242,7 +445,7 @@ def for_profile(entity: dict, profile: str | None = None) -> tuple[float | None,
 
 
 def profile_value(p: dict) -> str:
-    return "—" if p["evidence_level"] == "insufficient" else f"{p['score']:.0f}"
+    return "—" if p.get("score") is None else f"{p['score']:.0f}"
 
 
 def score_text(entity: dict) -> str:
@@ -295,27 +498,45 @@ ss.setdefault("profile", "wheelchair")
 ss.setdefault("page", "place")          # "place" | "compare"
 ss.setdefault("compare", [])            # location ids picked for the compare view
 ss.setdefault("a11y", False)            # high contrast + large text
-if not ss.get("_from_url"):             # a shared link: ?place=<id> or ?page=photo
+if not ss.get("_from_url"):             # a link: ?place=<id> | ?page=photo|compare, &profile=<key>
     ss._from_url = True
     if st.query_params.get("place"):
         ss.location_id = st.query_params["place"]
     if st.query_params.get("page") in ("photo", "compare"):
         ss.page = st.query_params["page"]
+    if st.query_params.get("profile"):
+        ss.profile = st.query_params["profile"]
+
+
+def set_params(**params):
+    """The address bar always links to what is on screen (and the chosen profile)."""
+    st.query_params.clear()
+    for k, v in params.items():
+        if v:
+            st.query_params[k] = v
+    if ss.get("profile", "wheelchair") != "wheelchair":
+        st.query_params["profile"] = ss.profile
+
+
+def href(**params) -> str:
+    """A link to a page of the app (keeps the profile)."""
+    if ss.get("profile", "wheelchair") != "wheelchair":
+        params["profile"] = ss.profile
+    return "?" + "&".join(f"{k}={v}" for k, v in params.items() if v) if params else "?"
 
 
 def select(location_id: str | None):
+    ss.live = None
     ss.location_id = location_id
     ss.report = None
     ss.page = "place"
-    st.query_params.clear()
-    if location_id:
-        st.query_params["place"] = location_id
+    set_params(place=location_id)
 
 
 def open_photo():
+    ss.live = None
     ss.page = "photo"
-    st.query_params.clear()
-    st.query_params["page"] = "photo"
+    set_params(page="photo")
     st.rerun()
 
 
@@ -323,55 +544,101 @@ def open_compare(ids: list[str], replace: bool = False):
     """Go to the compare page with these places added (at most 3, newest kept)."""
     chosen = [] if replace else [i for i in ss.compare if i not in ids]
     ss.compare = (chosen + ids)[-3:]
+    if len(ss.compare) == 1:                   # one place: start with its two best neighbours of the same kind
+        first = next((p for p in assessed if p["location_id"] == ss.compare[0]), None)
+        if first:
+            same = [p["location_id"] for p in assessed if p["category"] == first["category"]
+                    and p["location_id"] != first["location_id"] and p.get("evidence_level") != "insufficient"]
+            ss.compare += same[:2]
     ss.compare_dirty = True
+    ss.live = None
     ss.page = "compare"
+    set_params(page="compare")
     st.rerun()
 
 
 AGENT_ICONS = {"Location resolution": "📍", "Web evidence retrieval": "🌐", "Text analysis": "📝",
                "Image analysis": "📷", "User feedback": "👤", "Evidence fusion & scoring": "🧮",
                "Guideline RAG": "📘", "Recommendation": "🧭", "Stored assessment": "💾"}
-STATUS_ICONS = {"running": "<span class='pulse'></span>", "ok": "✅", "skipped": "⏭️", "failed": "⚠️"}
+AGENT_ORDER = ["Location resolution", "Web evidence retrieval", "Text analysis", "Image analysis", "User feedback",
+               "Evidence fusion & scoring", "Guideline RAG", "Recommendation"]
+WAITING_DETAIL = {"Location resolution": "finding the place on OpenStreetMap",
+                  "Web evidence retrieval": "map tags, search results, web pages, photos",
+                  "Text analysis": "fine-tuned DeBERTa model", "Image analysis": "CLIP scene check + YOLOv8",
+                  "User feedback": "visitor reports", "Evidence fusion & scoring": "seven categories + confidence",
+                  "Guideline RAG": "Harmonised Guidelines 2021", "Recommendation": "only if the score is below 60"}
+STATUS_ICONS = {"running": "<span class='pulse'></span>", "ok": "<span class='tick ok'>✓</span>", "skipped": "<span class='tick skip'>–</span>", "failed": "<span class='tick bad'>!</span>"}
 
 
 def timeline_html(title: str, job: dict) -> str:
+    steps = list(job["steps"])
+    seen = {st_["agent"] for st_ in steps}
+    if job["status"] == "running" and "Stored assessment" not in seen:
+        if not steps:
+            steps.append({"agent": "Location resolution", "status": "running", "seconds": 0,
+                          "detail": WAITING_DETAIL["Location resolution"]})
+            seen.add("Location resolution")
+        steps += [{"agent": a, "status": "waiting", "seconds": 0, "detail": WAITING_DETAIL[a]}
+                  for a in AGENT_ORDER if a not in seen]
+    if job["status"] == "failed":
+        steps = [{**x, "status": "failed"} if x["status"] == "running" else x for x in steps]
     rows = []
-    for step in job["steps"]:
-        secs = "" if step["status"] == "running" else f"<span class='muted'>{step['seconds']:.1f} s</span>"
-        rows.append(f"<div class='live-step {step['status']}'><div class='st'>{STATUS_ICONS.get(step['status'], '•')}"
-                    f"</div><div><b>{AGENT_ICONS.get(step['agent'], '•')} {esc(step['agent'])}</b> {secs}"
+    for step in steps:
+        secs = "" if step["status"] in ("running", "waiting") else f"<span class='muted'>{step['seconds']:.1f} s</span>"
+        icon = "<span class='ring'></span>" if step["status"] == "waiting" else STATUS_ICONS.get(step["status"], "•")
+        rows.append(f"<div class='live-step {step['status']}'><div class='st'>{icon}"
+                    f"</div><div><b>{esc(step['agent'])}</b> {secs}"
                     f"<div class='muted'>{esc(step['detail'])}</div></div></div>")
-    state = {"running": "running…", "done": "done ✓", "failed": "stopped"}[job["status"]]
-    return (f"<div class='card live'><div style='display:flex;justify-content:space-between'><b>{esc(title)}</b>"
+    state = {"running": "running…", "done": "done · opening the report…", "failed": "stopped"}[job["status"]]
+    return (f"<div class='card live'><div class='head'><b>{esc(title)}</b>"
             f"<span class='muted'>{job['elapsed']:.0f} s · {state}</span></div>{''.join(rows)}</div>")
 
 
-def run_live(start_path: str, title: str, **kw) -> dict | None:
-    """Start an assessment job and draw each agent as it runs; returns the report."""
+def start_live(start_path: str, title: str, **kw):
+    """Start an assessment job and switch to the live page."""
     try:
         job_id = call("POST", start_path, **kw)["job_id"]
     except BackendError as e:
         st.error(str(e))
-        return None
-    box = st.empty()
-    started = time.time()
-    while True:
-        try:
-            job = call("GET", f"/assess/jobs/{job_id}")
-        except BackendError as e:
-            st.error(str(e))
-            return None
-        box.markdown(timeline_html(title, job), unsafe_allow_html=True)
-        if job["status"] == "done":
-            time.sleep(1.5)                       # let the finished timeline be seen
-            return job["result"]
-        if job["status"] == "failed":
-            st.error(job["error"])
-            return None
-        if time.time() - started > ASSESS_TIMEOUT:
-            st.error("The assessment is taking too long; try again (finished steps are cached).")
-            return None
-        time.sleep(0.6)
+        return
+    ss.live = {"id": job_id, "title": title, "started": time.time(), "finished": False, "error": None}
+    st.rerun()
+
+
+@st.fragment(run_every=1.0)
+def live_progress():
+    job = ss.get("live")
+    if not job:
+        return
+    if job["error"]:
+        st.error(job["error"])
+        if st.button("Back", key="live_back"):
+            ss.live = None
+            st.rerun()
+        return
+    try:
+        data = call("GET", f"/assess/jobs/{job['id']}")
+    except BackendError as e:
+        job["error"] = str(e)
+        return
+    st.markdown(timeline_html(job["title"], data), unsafe_allow_html=True)
+    if data["status"] == "done":
+        if not job["finished"]:          # one more tick so the finished timeline is seen
+            job["finished"] = True
+            return
+        ss.live = None
+        show(data["result"])
+    elif data["status"] == "failed":
+        job["error"] = data["error"] or "The assessment stopped."
+    elif time.time() - job["started"] > ASSESS_TIMEOUT:
+        job["error"] = "The assessment is taking too long; try again (finished steps are cached)."
+
+
+def live_page():
+    st.markdown("<div class='livehead'><div class='kicker'>Live assessment</div>"
+                "<h1>The agents are working</h1><p>Each step appears as it runs. The report opens by itself when "
+                "they finish, usually within one or two minutes.</p></div>", unsafe_allow_html=True)
+    live_progress()
 
 
 def show(report: dict | None):
@@ -381,16 +648,15 @@ def show(report: dict | None):
     ss.report = report
     ss.page = "place"
     ss.places_token += 1
-    st.query_params.clear()
-    st.query_params["place"] = ss.location_id
+    set_params(place=ss.location_id)
     st.rerun()
 
 
 def assess(query: str, refresh: bool = False):
-    show(run_live("/assess/start", f"Assessing “{query.strip()}” live", json={"query": query.strip(), "refresh": refresh}))
+    start_live("/assess/start", f"Assessing “{query.strip()}”", json={"query": query.strip(), "refresh": refresh})
 
 
-# ── sidebar: stored places ──────────────────────────────────────────────
+# ── stored places ───────────────────────────────────────────────────
 try:
     all_places = places(ss.places_token)
 except BackendError as e:
@@ -401,203 +667,229 @@ PROFILES = {p["key"]: p for p in profile_list()}
 if ss.profile not in PROFILES:
     ss.profile = next(iter(PROFILES))
 
-with st.sidebar:
-    st.markdown("### ♿ AccessMap AI")
-    st.selectbox("Score for", list(PROFILES), key="profile",
-                 format_func=lambda k: f"{PROFILE_ICONS.get(k, '•')} {PROFILES[k]['label']}",
-                 help="Personal accessibility profile: the same evidence, weighted for what matters to you.")
-    if PROFILES[ss.profile].get("description"):
-        st.caption(PROFILES[ss.profile]["description"])
-    assessed.sort(key=lambda p: (for_profile(p)[2] == "insufficient", -(for_profile(p)[0] or 0), p["name"].lower()))
-    n1, n2 = st.columns(2)
-    if n1.button("← Home", use_container_width=True):
-        select(None)
-        st.rerun()
-    if n2.button("⚖ Compare", use_container_width=True, type="primary" if ss.page == "compare" else "secondary"):
-        open_compare([ss.location_id] if ss.location_id else [])
-    if st.button("📷 Photo check", use_container_width=True, type="primary" if ss.page == "photo" else "secondary",
-                 help="Upload or take a photo of an entrance: our photo model checks it live"):
-        open_photo()
-    st.toggle("High contrast & large text", key="a11y", help="Bigger text, stronger colours and focus outlines")
-    categories = sorted({p["category"] for p in assessed})
-    chosen = st.selectbox("Assessed places", ["All categories"] + categories,
-                          format_func=lambda c: c if c == "All categories" else
-                          f"{CATEGORY_ICONS.get(c, '📍')} {c.replace('_', ' ').title()}")
-    for p in assessed:
-        if chosen != "All categories" and p["category"] != chosen:
-            continue
-        value, _, level = for_profile(p)
-        score = score_text(p)
-        dot = {"good": "🟢", "mid": "🟠", "bad": "🔴", "none": "⚪"}[band(value, level)]
-        if st.button(f"{dot} {score} · {p['name']}", key=f"pick_{p['location_id']}", use_container_width=True,
-                     type="primary" if p["location_id"] == ss.location_id and ss.page == "place" else "secondary",
-                     help=f"{p['category'].replace('_', ' ')} · {level} evidence"):
-            select(p["location_id"])
+assessed.sort(key=lambda p: (for_profile(p)[2] == "insufficient", -(for_profile(p)[0] or 0), p["name"].lower()))
+
+
+PROFILE_SHORT = {"wheelchair": "Wheelchair user", "walker": "Elderly / walker", "stroller": "Parent with stroller"}
+
+
+def search_form(key: str, big: bool = False):
+    """The search box: a place name, and whether to run every agent again."""
+    with st.form(key, border=False, clear_on_submit=False):
+        c1, c2 = st.columns([5, 1.15] if big else [3.2, 1], vertical_alignment="center")
+        query = c1.text_input("Place", label_visibility="collapsed",
+                              placeholder="Search any place in Pune: a hospital, mall, college, café…" if big
+                              else "Any place in Pune…")
+        go = c2.form_submit_button("Assess", type="primary", use_container_width=True)
+    refresh = st.checkbox("Run every agent again with fresh evidence (1–2 min)", key=f"{key}_fresh",
+                          help="Off: a place assessed recently opens instantly from the database. On: the agents "
+                               "search the web again and you watch each one run. New places always run live.")
+    return (query.strip(), refresh) if go and query.strip() else None
+
+
+LOGO = ("<svg class='mark' viewBox='0 0 40 40' aria-hidden='true'><rect width='40' height='40' rx='11' fill='#0e5e4f'/>"
+        "<path d='M20 8.5c-5.2 0-9.2 4-9.2 9.1 0 6.7 9.2 14.9 9.2 14.9s9.2-8.2 9.2-14.9c0-5.1-4-9.1-9.2-9.1z' "
+        "fill='none' stroke='#fff' stroke-width='2.4' stroke-linejoin='round'/>"
+        "<path d='M16.2 17.6l2.7 2.7 5-5.1' fill='none' stroke='#9fe0c9' stroke-width='2.6' stroke-linecap='round' "
+        "stroke-linejoin='round'/></svg>")
+
+
+def _profile_changed():
+    set_params(place=ss.location_id if ss.page == "place" else None,
+               page=ss.page if ss.page in ("photo", "compare") else None)
+
+
+def navbar():
+    with st.container(key="navbar"):
+        c = st.columns([2.7, 0.9, 1.0, 1.2, 0.45, 0.8, 1.75, 0.6], vertical_alignment="center")
+        c[0].markdown(f"<a class='brand' href='{href()}' target='_self' aria-label='AccessMap AI home'>{LOGO}"
+                      "<span class='word'>AccessMap</span><span class='ai'>AI</span></a>", unsafe_allow_html=True)
+        here = "home" if ss.page == "place" and ss.location_id is None else ss.page
+        if c[1].button("Explore", type="primary" if here in ("home", "place") else "secondary",
+                       use_container_width=True, key="nav_home"):
+            select(None)
             st.rerun()
+        if c[2].button("Compare", type="primary" if here == "compare" else "secondary",
+                       use_container_width=True, key="nav_compare"):
+            open_compare([ss.location_id] if ss.location_id else [])
+        if c[3].button("Photo check", type="primary" if here == "photo" else "secondary",
+                       use_container_width=True, key="nav_photo"):
+            open_photo()
+        c[5].markdown("<div class='navlabel'>Score for</div>", unsafe_allow_html=True)
+        # a menu, not a selectbox: nothing to type into
+        with c[6].container(key="profilepick"), st.popover(PROFILE_SHORT.get(ss.profile, "Profile"),
+                                                           use_container_width=True):
+            st.markdown("<div class='pp-head'>Score places for</div><div class='pp-sub'>Same evidence, weighted "
+                        "for what this person needs.</div>", unsafe_allow_html=True)
+            keys = list(PROFILES)
+            st.radio("Score places for", keys, key="profile", label_visibility="collapsed",
+                     format_func=lambda k: PROFILE_SHORT.get(k, PROFILES[k]["label"]),
+                     captions=[PROFILES[k].get("description", "") for k in keys], on_change=_profile_changed)
+        with c[7].container(key="a11ypick"), st.popover("Aa", help="Display options", use_container_width=True):
+            st.markdown("<div class='pp-head'>Display</div>", unsafe_allow_html=True)
+            st.toggle("High contrast & large text", key="a11y")
 
 
-# ── header + search (every page) ───────────────────────────────────────
-if ss.location_id is None and ss.page not in ("compare", "photo"):
-    st.markdown("""<div class="hero"><h1>♿ AccessMap AI</h1>
-<p>Evidence-based accessibility for places in Pune — for wheelchair users, elderly visitors and parents with
-strollers: map data, web text and photos read by our own models, checked against India's national accessibility
-guidelines, with more accessible places nearby.</p></div>""",
-                unsafe_allow_html=True)
-else:                                   # compact header on a place's page
-    st.markdown("""<div class="hero" style="padding:12px 22px"><h1 style="font-size:1.35rem">♿ AccessMap AI</h1></div>""",
-                unsafe_allow_html=True)
-with st.form("search", border=False):
-    c1, c2, c3 = st.columns([6, 1.3, 1.2])
-    query = c1.text_input("Place", placeholder="Search any place in Pune, e.g. Ruby Hall Clinic",
-                          label_visibility="collapsed")
-    refresh = c2.checkbox("Fresh evidence", help="Ignore the stored assessment and collect everything again (slower).")
-    go = c3.form_submit_button("Assess", type="primary", use_container_width=True)
-if go and query.strip():
-    assess(query, refresh)
+navbar()
 
 
 # ── home page ───────────────────────────────────────────────────────────
 def home():
-    a, b, c = st.columns(3)
-    for col, (title, text) in zip((a, b, c), [
-        ("1 · Evidence", "OpenStreetMap tags, Google results, the pages behind them, the official website and "
-                         "photos of the place from Commons, the website and image search."),
-        ("2 · Our models", "A fine-tuned DeBERTa text model reads every sentence; YOLOv8 + CLIP look at the photos. "
-                           "No LLM anywhere."),
-        ("3 · Guidelines & alternatives", "Every finding is tied to a clause of the Harmonised Guidelines 2021, "
-                                          "and nearby places are discovered and compared."),
-    ]):
-        col.markdown(f"<div class='card'><b>{title}</b><div class='muted' style='margin-top:6px'>{text}</div></div>",
-                     unsafe_allow_html=True)
-
-    if not assessed:
-        st.info("No places assessed yet: search for one above.")
-        return
+    facts = model_facts() or {}
+    rows = (facts.get("text_model") or {}).get("rows") or [{}]
+    f1 = rows[-1].get("f1")
+    ev = (facts.get("evaluation") or {}).get("features") or {}
+    agree = f"{ev['agree'] / ev['verdicts']:.0%}" if ev.get("verdicts") else None
     examples = [p for p in assessed if p.get("evidence_level") not in (None, "insufficient")][:4]
-    if examples:
-        cols = st.columns([0.6] + [1] * len(examples) + [1.3])
-        cols[0].markdown("<div class='muted' style='padding-top:8px'>Try:</div>", unsafe_allow_html=True)
-        for col, p in zip(cols[1:], examples):
-            if col.button(p["name"], key=f"try_{p['location_id']}", use_container_width=True):
-                select(p["location_id"])
-                st.rerun()
-        if cols[-1].button("📷 Check a photo", use_container_width=True, key="try_photo"):
-            open_photo()
-    st.markdown("#### Assessed places")
-    points = [{"name": p["name"], "lat": p["latitude"], "lon": p["longitude"],
-               "score": score_text(p),
-               "colour": [int(BAND_COLOUR[band(for_profile(p)[0], for_profile(p)[2])][i:i + 2], 16)
-                          for i in (1, 3, 5)], "r": 180} for p in assessed]
-    centre = (sum(p["lat"] for p in points) / len(points), sum(p["lon"] for p in points) / len(points))
-    place_map(points, centre, 11.3, 380)
-    st.caption("🟢 65+  ·  🟠 55–65  ·  🔴 below 55  ·  ⚪ not enough evidence for a score")
 
-    best = [p for p in assessed if p.get("evidence_level") not in (None, "insufficient")][:6]
-    if best:
-        st.markdown(f"#### Best documented — for {PROFILES[ss.profile]['label'].lower()}")
-        cols = st.columns(3)
-        for i, p in enumerate(best):
-            with cols[i % 3]:
-                st.markdown(f"<div class='card'><div class='muted'>{CATEGORY_ICONS.get(p['category'], '📍')} "
-                            f"{esc(p['category'].replace('_', ' '))}</div><b>{esc(p['name'])}</b>"
-                            f"<div style='font-size:1.6rem;font-weight:800;color:{BAND_COLOUR[band(for_profile(p)[0])]}'>"
-                            f"{for_profile(p)[0]:.0f}</div><div class='muted'>{esc(p['evidence_level'])} evidence"
-                            f"</div></div>", unsafe_allow_html=True)
-                if st.button("Open", key=f"home_{p['location_id']}", use_container_width=True):
-                    select(p["location_id"])
-                    st.rerun()
+    st.markdown("""<div class="hero"><div class="eyebrow">Accessibility intelligence for Pune</div>
+<h1>How accessible is it, <em>really?</em></h1>
+<p>Search any place. Eight AI agents gather evidence from maps, the web and photos, check it against India's
+accessibility guidelines, and tell you what is there, what is missing, and where to go instead.</p></div>""",
+                unsafe_allow_html=True)
+    with st.container(key="herosearch"):
+        asked = search_form("hero_search", big=True)
+    if asked:
+        assess(*asked)
+    if examples:
+        st.markdown("<div class='try'>Try &nbsp;"
+                    + "".join(f"<a href='{href(place=p['location_id'])}' target='_self'>{esc(p['name'])}</a>"
+                              for p in examples)
+                    + f"<a href='{href(page='photo')}' target='_self'>Check a photo</a></div>", unsafe_allow_html=True)
+
+    stats = [("8", "AI agents"), (f"{f1:.2f}" if isinstance(f1, (int, float)) else None, "text-model F1, unseen places"),
+             (agree, "agreement with Google Maps"), ("294", "guideline clauses"), ("0", "LLMs used")]
+    stats = [x for x in stats if x[0]]
+    st.markdown(f"<div class='stats' style='grid-template-columns:repeat({len(stats)},1fr)'>"
+                + "".join(f"<div><b>{v}</b><span>{esc(l)}</span></div>" for v, l in stats) + "</div>",
+                unsafe_allow_html=True)
+
+    st.markdown("""<div class="section"><div class="kicker">What you get</div><h2>Answers you can check</h2>
+<div class="sub">Every place gets the same treatment, whether it was assessed last week or you type it for the
+first time.</div><div class="features">
+<div><div class="n">01</div><b>A score with a confidence</b><span>0–100 for seven categories, from entrance to
+restroom. Missing evidence is never counted as "inaccessible": the app says what it could not verify.</span></div>
+<div><div class="n">02</div><b>Evidence you can read</b><span>Every finding shows where it came from: a map tag,
+the sentence our text model read, or the box our photo model drew.</span></div>
+<div><div class="n">03</div><b>Checked against the guidelines</b><span>Each feature is tied to a clause of India's
+Harmonised Guidelines 2021, quoted word for word.</span></div>
+<div><div class="n">04</div><b>Better places nearby</b><span>When a place scores below 60, the recommendation agent
+finds places of the same kind around it and explains why they are better.</span></div>
+<div><div class="n">05</div><b>For different needs</b><span>Wheelchair users, elderly visitors and parents with
+strollers each get a score weighted for what matters to them.</span></div>
+<div><div class="n">06</div><b>What to fix</b><span>For owners: what to fix first, what the guideline requires, and
+how many points each fix would add.</span></div></div></div>""", unsafe_allow_html=True)
+
+    st.markdown("""<div class="section"><div class="kicker">How it works</div><h2>Eight agents, one pipeline</h2>
+<div class="sub">A LangGraph runs the agents in order, with the three readers in parallel. No large language model
+is used anywhere: every model is our own, trained and measured on Pune data.</div><div class="flow2">
+<div><div class="dot">1</div><b>Location</b><span>Finds the exact place on OpenStreetMap</span></div>
+<div><div class="dot">2</div><b>Evidence</b><span>Map tags, search results, web pages, official site, photos</span></div>
+<div><div class="dot">3</div><b>Readers</b><span>Text model (DeBERTa) · photo model (YOLOv8 + CLIP) · visitor reports</span></div>
+<div><div class="dot">4</div><b>Score</b><span>Fuses the findings into seven categories and a confidence</span></div>
+<div><div class="dot">5</div><b>Guidelines</b><span>Hybrid retrieval quotes the matching clause</span></div>
+<div><div class="dot">6</div><b>Recommend</b><span>Finds more accessible places nearby</span></div></div></div>
+<div class="foot"><span>AccessMap AI · Pune</span><span>OpenStreetMap · Harmonised Guidelines 2021 (MoHUA) ·
+no LLM</span></div>""", unsafe_allow_html=True)
 
 
 # ── place page ──────────────────────────────────────────────────────────
+FOR_WHOM = {"wheelchair": "for wheelchair users", "walker": "for elderly visitors and walker users",
+            "stroller": "for parents with strollers"}
+VERDICT = {"good": "Accessible", "mid": "Partly accessible", "bad": "Hard to access", "none": "Not enough evidence yet"}
+
+
+def glance_html(features: list[dict]) -> str:
+    """Three short lists: what is there, what is a problem, what nobody could confirm."""
+    def item(kind, mark, text):
+        return f"<div class='it {kind}'><i>{mark}</i><span>{esc(text)}</span></div>"
+    ok, bad, unknown = [], [], []
+    for f in features:
+        pol, status = f["polarity"], f["status"]
+        if pol == "benefit" and status == "detected":
+            ok.append(item("ok", "✓", f["label"]))
+        elif pol == "barrier" and status == "not_detected":
+            ok.append(item("ok", "✓", f"No {f['label'].lower()}"))
+        elif pol == "benefit" and status == "not_detected":
+            bad.append(item("no", "✗", f"{f['label']}: missing"))
+        elif pol == "barrier" and status == "detected":
+            bad.append(item("no", "!", f["label"]))
+        elif status == "uncertain":
+            bad.append(item("q", "?", f"{f['label']}: sources disagree"))
+        else:
+            unknown.append(item("un", "", f["label"]))
+    shown = unknown[:4]
+    more = f"<div class='empty'>+ {len(unknown) - 4} more</div>" if len(unknown) > 4 else ""
+    return ("<div class='glance'>"
+            f"<div><h5>What's there</h5>{''.join(ok) or '<div class=empty>Nothing confirmed yet</div>'}</div>"
+            f"<div><h5>Problems</h5>{''.join(bad) or '<div class=empty>None found</div>'}</div>"
+            f"<div><h5>Check on site</h5>{''.join(shown) or '<div class=empty>Everything was checked</div>'}{more}</div>"
+            "</div>")
+
+
 def header(report):
     s, loc, ev = report["scoring"], report["location"], report["evidence"]
-    level = s["evidence_level"]
-    left, right = st.columns([3, 1.1])
+    score, confidence, plevel = for_profile(s)
+    b = band(score, plevel)
+    left, right = st.columns([2.55, 1.15], gap="large")
     with left:
-        icon = CATEGORY_ICONS.get(loc["category"], "📍")
-        st.markdown(f"<h2 style='margin-bottom:2px'>{esc(loc['name'])}</h2>"
-                    f"<div class='muted'>{esc(loc.get('address') or '')}</div>", unsafe_allow_html=True)
-        lvl_kind = {"high": "good", "moderate": "brand", "low": "mid", "insufficient": "none"}.get(level, "none")
-        st.markdown(chip(f"{icon} {loc['category'].replace('_', ' ')}", "outline")
-                    + chip(f"{level} evidence", lvl_kind)
-                    , unsafe_allow_html=True)
-        present = [f["label"] for f in s["features"] if f["polarity"] == "benefit" and f["status"] == "detected"]
-        barriers = [f["label"] for f in s["features"] if f["polarity"] == "barrier" and f["status"] == "detected"]
-        absent = [f["label"] for f in s["features"] if f["polarity"] == "benefit" and f["status"] == "not_detected"]
-        unsure = [f["label"] for f in s["features"] if f["status"] == "uncertain"]
-        rows = []
-        if present:
-            rows.append("<b>Found</b> " + "".join(chip(x, "good") for x in present))
-        if barriers:
-            rows.append("<b>Barriers</b> " + "".join(chip(x, "bad") for x in barriers))
-        if absent:
-            rows.append("<b>Missing</b> " + "".join(chip(x, "bad") for x in absent))
-        if unsure:
-            rows.append("<b>Conflicting</b> " + "".join(chip(x, "mid") for x in unsure))
-        if rows:
-            st.markdown("<div style='margin-top:10px'>" + "<br>".join(rows) + "</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='crumbs'><a href='{href()}' target='_self'>← Search another place</a></div>"
+                    f"<div class='ptitle'>{esc(loc['name'])}</div>"
+                    f"<div class='muted'>{esc(loc['category'].replace('_', ' ').capitalize())} · "
+                    f"{esc(loc.get('address') or 'Pune')}</div>"
+                    f"<div class='verdict {b}'>{VERDICT[b]} <span>{FOR_WHOM.get(ss.profile, '')}</span></div>",
+                    unsafe_allow_html=True)
+        st.markdown(glance_html([f for k in FEATURE_ORDER for f in s["features"] if f["feature"] == k]),
+                    unsafe_allow_html=True)
         photos = report.get("photos") or []
-        stats = [(ev.get("osm_tag_count", 0), "map tags"),
-                 (ev.get("sentences_read") or ev.get("snippet_count", 0), "sentences read"),
-                 (sum(p["kept"] for p in photos) if report.get("photos") is not None else ev.get("image_count", 0),
-                  "photos analysed"),
-                 (len(report.get("explanations") or []), "guideline clauses")]
-        cols = st.columns(4)
-        for col, (v, label) in zip(cols, stats):
-            col.markdown(f"<div class='stat'><div class='v'>{v}</div><div class='l'>{label}</div></div>",
-                         unsafe_allow_html=True)
-    with right:
-        score, confidence, plevel = for_profile(s)
+        n_photos = sum(p["kept"] for p in photos) if report.get("photos") is not None else ev.get("image_count", 0)
+        st.markdown(f"<div class='basis'>Based on <b>{ev.get('osm_tag_count', 0)}</b> map tag{'' if ev.get('osm_tag_count', 0) == 1 else 's'} · "
+                    f"<b>{ev.get('sentences_read') or ev.get('snippet_count', 0)}</b> sentences · "
+                    f"<b>{n_photos}</b> photos · <b>{len(report.get('explanations') or [])}</b> guideline clauses</div>", unsafe_allow_html=True)
+    with right, st.container(key="scorecard"):
         st.markdown(gauge(score, plevel, confidence), unsafe_allow_html=True)
         others = " · ".join(f"<span title='{esc(p['label'])}'>{PROFILE_ICONS.get(p['profile'], '•')} "
                             f"<b>{profile_value(p)}</b></span>" for p in s.get("profiles") or [])
-        st.markdown(f"<div style='text-align:center;margin:-4px 0 8px' class='muted'>for "
-                    f"{esc(PROFILES[ss.profile]['label'].lower())}<br>{others}</div>", unsafe_allow_html=True)
-        st.link_button("⬇ PDF report", f"{API}/locations/{loc['location_id']}/report.pdf", use_container_width=True)
-        if st.button("⚖ Compare with others", use_container_width=True, key="to_compare"):
-            open_compare([loc["location_id"]])
-        st.link_button("🧭 Directions", "https://www.google.com/maps/dir/?api=1&destination="
-                       f"{loc['latitude']},{loc['longitude']}", use_container_width=True)
-        live = st.button("▶ Run all agents live", use_container_width=True, key="run_live",
+        st.markdown(f"<div style='text-align:center;margin:-4px 0 12px;font-size:.86rem;white-space:nowrap' "
+                    f"class='muted'>{others}</div>",
+                    unsafe_allow_html=True)
+        note = {"low": "Low evidence: treat as a first indication",
+                "insufficient": "Too little evidence: this number is provisional"}.get(plevel)
+        if note:
+            st.markdown(f"<div class='cardnote {plevel}'>{note}</div>", unsafe_allow_html=True)
+        live = st.button("▶  Run all agents live", use_container_width=True, key="run_live", type="primary",
                          help="Collect fresh evidence and run every agent again, step by step (1–2 minutes)")
+        b1, b2 = st.columns(2, gap="small")
+        b1.link_button("PDF report", f"{API}/locations/{loc['location_id']}/report.pdf", use_container_width=True,
+                       help="Download the accessibility report")
+        if b2.button("Compare", use_container_width=True, key="to_compare", help="Compare with other places"):
+            open_compare([loc["location_id"]])
+        st.link_button("Directions in Google Maps ↗", "https://www.google.com/maps/dir/?api=1&destination="
+                       f"{loc['latitude']},{loc['longitude']}", use_container_width=True)
     if live:
-        show(run_live(f"/locations/{loc['location_id']}/assess/start", f"Re-assessing {loc['name']} live",
-                      params={"refresh": "true"}))
-
-    if report.get("summary"):
-        st.markdown(f"<div class='card' style='border-left:4px solid #0f766e'><b>In short:</b> "
-                    f"{esc(report['summary'])}<div class='muted' style='margin-top:4px'>🔗 The address of this "
-                    f"page links straight to this place: copy it to share.</div></div>", unsafe_allow_html=True)
+        start_live(f"/locations/{loc['location_id']}/assess/start", f"Re-assessing {loc['name']}",
+                   params={"refresh": "true"})
 
     rec = report.get("recommendation") or {}
-    if rec.get("triggered"):
-        alts = rec.get("alternatives") or []
-        found = f" The discovery agent found {rec['discovered']} places nearby and assessed " \
-                f"{', '.join(rec['assessed'])}." if rec.get("assessed") else ""
-        if alts:
-            names = " · ".join(f"<b>{esc(a['name'])}</b> ({a['overall_score']:.0f}, {a['distance_km']:.1f} km)"
-                               for a in alts)
-            st.markdown(f"<div class='card' style='border-left:4px solid #0f766e'>🧭 <b>Recommendation agent:</b> "
-                        f"{esc(rec['reason'])}, so it looked for more accessible places nearby.{esc(found)}"
-                        f"<div style='margin-top:6px'>{names}</div><div class='muted'>Details in the Nearby tab.</div>"
-                        f"</div>", unsafe_allow_html=True)
-        else:
-            st.markdown(f"<div class='card' style='border-left:4px solid #94a3b8'>🧭 <b>Recommendation agent:</b> "
-                        f"{esc(rec['reason'])}; no more accessible place with enough evidence was found nearby."
-                        f"{esc(found)}</div>", unsafe_allow_html=True)
+    alts = rec.get("alternatives") or []
+    if rec.get("triggered") and alts:
+        a = alts[0]
+        others = f" and {len(alts) - 1} more" if len(alts) > 1 else ""
+        st.markdown(f"<div class='nextstep'><span><b>Better option nearby:</b> {esc(a['name'])} scores "
+                    f"<b>{a['overall_score']:.0f}</b>, {a['distance_km']:.1f} km away{others}.</span>"
+                    f"<small>See the Nearby tab →</small></div>", unsafe_allow_html=True)
 
-    if level == "insufficient":
-        st.warning("Not enough evidence about this place for a score. Categories without evidence count as a "
-                   "neutral 50, so the number is a placeholder, not a verdict.")
-    elif level == "low":
-        st.info("Little evidence was found, so treat this score as a first indication.")
-    if report.get("warnings"):
-        with st.expander("Some steps did not complete (this result is not cached)"):
-            for w in report["warnings"]:
-                st.write("•", w)
+
+def intro(text: str):
+    st.markdown(f"<div class='tabintro'>{text}</div>", unsafe_allow_html=True)
 
 
 def overview_tab(report):
+    if report.get("summary"):
+        st.markdown(f"<div class='lede' style='margin:8px 0 18px'>{esc(report['summary'])}</div>",
+                    unsafe_allow_html=True)
+    intro("How each part of the visit scored, out of 100. Grey bars had no evidence: they count as a neutral 50, "
+          "never as inaccessible.")
     s = report["scoring"]
     weights = PROFILES[ss.profile].get("weights") or {}
     rows = []
@@ -606,16 +898,13 @@ def overview_tab(report):
         fill = BAND_COLOUR[b]
         w = weights.get(c["category"], c["weight"])
         note = (f"{w:.0%} of the score" if w else "not counted for this profile") + \
-               ("" if c["assessed"] else " · no evidence (neutral 50)")
+               ("" if c["assessed"] else " · no evidence")
         rows.append(f"<div class='bar-row'><div class='bar-label'>{esc(c['label'] or c['category'])}"
                     f"<small>{note}</small></div><div class='bar'><div style='width:{c['score']:.0f}%;"
                     f"background:{fill};{'opacity:.45' if not c['assessed'] else ''}'></div></div>"
                     f"<div class='bar-val'>{c['score']:.0f}</div></div>")
     st.markdown("<div class='card'>" + "".join(rows) + "</div>", unsafe_allow_html=True)
-    st.caption("Each category is scored 0–100 from all evidence combined (sources weighted by reliability and "
-               "the models' confidence); the overall score is the weighted sum, with weights set by the chosen "
-               "profile (sidebar). A category with no evidence stays at a neutral 50 — missing evidence is never "
-               "counted as inaccessible.")
+    st.caption("The overall score is the weighted sum; the weights depend on the profile chosen in the top bar.")
 
 
 STATUS = {
@@ -624,43 +913,50 @@ STATUS = {
 }
 
 
-def evidence_lines(feature, observations, limit=4):
+def evidence_lines(feature, observations, limit=6):
     lines = []
     for o in sorted((o for o in observations if o["feature"] == feature), key=lambda o: -o["confidence"])[:limit]:
-        verdict = "yes" if o["status"] == "detected" else "no"
-        text = esc(o["evidence"] if len(o["evidence"]) <= 240 else o["evidence"][:237] + "…")
+        verdict = "says yes" if o["status"] == "detected" else "says no"
+        text = esc(o["evidence"] if len(o["evidence"]) <= 220 else o["evidence"][:217] + "…")
         if o["source"] == "text":
             url = o.get("source_url")
-            where = (f"<a href='{esc(url)}' target='_blank'>{esc(urlsplit(url).netloc.removeprefix('www.'))} ↗</a>"
-                     if url else "<span class='muted'>search result</span>")
-            lines.append(f"<div class='ev'>📝 <b>text model: {verdict}</b> ({o['confidence']:.0%}) "
-                         f"<span class='quote'>“{text}”</span> — {where}</div>")
+            where = (f" <a href='{esc(url)}' target='_blank'>{esc(urlsplit(url).netloc.removeprefix('www.'))} ↗</a>"
+                     if url else " <span class='muted'>(search result)</span>")
+            lines.append(f"<div class='ev'><span class='src'>Web text · {o['confidence']:.0%}</span>"
+                         f"<span class='quote'>“{text}”</span>{where}</div>")
         elif o["source"] == "user":
-            lines.append(f"<div class='ev'>👤 <b>visitors: {verdict}</b> ({o['confidence']:.0%}) {text}</div>")
+            lines.append(f"<div class='ev'><span class='src'>Visitor</span>{verdict}: {text}</div>")
         elif o["source"] == "image":
-            lines.append(f"<div class='ev'>📷 <b>photo model: {verdict}</b> ({o['confidence']:.0%}) "
+            lines.append(f"<div class='ev'><span class='src'>Photo · {o['confidence']:.0%}</span>"
                          f"{esc(o['evidence'].split(' (')[0].removeprefix('yolo: '))}</div>")
         else:
-            lines.append(f"<div class='ev'>🗺️ <b>OpenStreetMap: {verdict}</b> <code>{text}</code></div>")
+            lines.append(f"<div class='ev'><span class='src'>Map tag</span><code>{text}</code></div>")
     return lines
 
 
 def evidence_tab(report):
     feats = {f["feature"]: f for f in report["scoring"].get("features", [])}
     ordered = [feats[k] for k in FEATURE_ORDER if k in feats]
+    intro("Every finding and where it came from. Each source is shown with the model's confidence; open "
+          "a card to see all of them.")
     found = [f for f in ordered if f["status"] != "not_verified"]
     if not found:
         st.info("No evidence was found about any feature of this place.")
     for f in found:
         label, kind = STATUS.get((f["polarity"], f["status"]), ("Conflicting evidence", "mid"))
         sources = ", ".join(SOURCE_NAMES.get(x, x) for x in f.get("sources", []))
-        prob = "" if f.get("probability") is None else f" · P(present) {f['probability']:.0%}"
-        body = "".join(evidence_lines(f["feature"], report.get("observations", [])))
-        st.markdown(f"<div class='card feature {kind}'><b>{esc(f['label'])}</b> {chip(label, kind)}"
-                    f"<span class='muted'>from {esc(sources)}{prob}</span>{body}</div>", unsafe_allow_html=True)
+        prob = "" if f.get("probability") is None else f" · {f['probability']:.0%} likely present"
+        lines = evidence_lines(f["feature"], report.get("observations", []))
+        body = "".join(lines[:1])
+        if len(lines) > 1:
+            body += (f"<details class='more'><summary>{len(lines) - 1} more source{'s' if len(lines) > 2 else ''}"
+                     f"</summary>{''.join(lines[1:])}</details>")
+        st.markdown(f"<div class='card feature {kind}'><div class='head'><b>{esc(f['label'])}</b> {chip(label, kind)}"
+                    f"<span class='muted'>from {esc(sources)}{prob}</span></div>{body}</div>", unsafe_allow_html=True)
     unverified = [f["label"] for f in ordered if f["status"] == "not_verified"]
     if unverified:
-        st.markdown("<div class='muted'><b>Not verified</b> (no evidence either way; never counted as absent): "
+        st.markdown("<div class='muted' style='margin:14px 0'><b>Not verified</b> (no evidence either way; never "
+                    "counted as absent): "
                     + "".join(chip(x, "none") for x in unverified) + "</div>", unsafe_allow_html=True)
     feedback_form(report, ordered)
 
@@ -697,29 +993,28 @@ def feedback_form(report, features):
 def fixes_tab(report):
     loc = report["location"]
     try:
-        plan = call("GET", f"/locations/{loc['location_id']}/fixes", params={"profile": ss.profile}, timeout=60)
+        plan = cached_get(f"/locations/{loc['location_id']}/fixes", str(report.get("assessment_id")), profile=ss.profile)
     except BackendError as e:
         st.error(str(e))
         return
     if not plan["fixes"]:
         st.success("Nothing to fix: every feature is present or confirmed absent as a barrier.")
         return
-    st.markdown(f"<div class='card' style='border-left:4px solid #0f766e'>🛠️ <b>For the owner:</b> fixing the items "
-                f"below would raise the score for {esc(plan['profile_label'].lower())} from "
-                f"<b>{plan['current_score']:.0f}</b> to about <b>{plan['potential_score']:.0f}</b>. Each gain is "
-                f"computed by re-scoring the place with that fix confirmed; the requirement is quoted from the "
-                f"Harmonised Guidelines 2021.</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='nextstep' style='margin-top:6px'><span><b>For the owner:</b> these fixes would raise the "
+                f"score from <b>{plan['current_score']:.0f}</b> to about <b>{plan['potential_score']:.0f}</b> "
+                f"{FOR_WHOM.get(ss.profile, '')}.</span><small>Biggest gain first</small></div>",
+                unsafe_allow_html=True)
     kinds = {"barrier": "bad", "missing": "bad", "unclear": "mid", "unknown": "none"}
     for fx in plan["fixes"]:
         req = fx.get("requirement") or {}
-        quote = (f"<div class='ev'>📘 <b>Guideline {esc(req['clause'])}:</b> <span class='quote'>“{esc(req['quote'])}”"
-                 f"</span></div>") if req else ""
-        gain = chip(f"+{fx['gain']:.0f} points", "good") if fx["gain"] >= 0.5 else chip("no score change", "outline")
-        st.markdown(f"<div class='card feature {kinds[fx['problem']]}'><b>{esc(fx['label'])}</b> "
-                    f"{chip(fx['problem_label'], kinds[fx['problem']])}{gain}"
+        quote = (f"<details class='more'><summary>What the guideline says ({esc(req['clause'])})</summary>"
+                 f"<div class='ev'><span class='quote'>“{esc(req['quote'])}”</span></div></details>") if req else ""
+        gain = chip(f"+{fx['gain']:.0f} point{'' if round(fx['gain']) == 1 else 's'}", "good") if fx["gain"] >= 0.5 else chip("no score change", "outline")
+        st.markdown(f"<div class='card feature {kinds[fx['problem']]}'><div class='head'><b>{esc(fx['label'])}</b>"
+                    f"{chip(fx['problem_label'], kinds[fx['problem']])}{gain}</div>"
                     f"<div style='margin-top:6px'>{esc(fx['action'])}</div>{quote}</div>", unsafe_allow_html=True)
-    st.caption("Items marked 'not known' have no evidence either way: check them on site first. Gains depend on the "
-               "profile chosen in the sidebar (a stroller does not need accessible seating, for example).")
+    st.caption("Each gain is computed by re-scoring the place with that fix confirmed. 'Not known' items have no "
+               "evidence either way: check them on site first.")
 
 
 BOX_COLOURS = {"ramp": (22, 163, 74), "stairs": (220, 38, 38), "handrail": (37, 99, 235), "lift": (147, 51, 234),
@@ -727,6 +1022,7 @@ BOX_COLOURS = {"ramp": (22, 163, 74), "stairs": (220, 38, 38), "handrail": (37, 
                "accessible_parking_sign": (234, 179, 8), "door": (249, 115, 22)}
 
 
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=100)
 def with_boxes(data: bytes, detections: list[dict]):
     from PIL import Image, ImageDraw
     img = Image.open(io.BytesIO(data)).convert("RGB")
@@ -749,6 +1045,7 @@ def photos_tab(report):
     if not photos:
         st.info("No usable photos of this place were found (Wikimedia Commons, official website, web image search).")
         return
+    intro("Photos of the place, with the boxes our photo model drew around ramps, stairs, lifts and signs.")
     kept = [p for p in photos if p["kept"]]
     rejected = [p for p in photos if not p["kept"]]
     st.markdown(f"<div class='muted'><b>{len(kept)}</b> photos analysed by our photo model (YOLOv8 fine-tuned on "
@@ -756,8 +1053,8 @@ def photos_tab(report):
                 unsafe_allow_html=True)
     cols = st.columns(2)
     for i, p in enumerate(kept):
-        found = ", ".join(f"{d['label'].replace('_', ' ')} {d['confidence']:.0%}" for d in p["detections"]) or "nothing found"
-        caption = f"Photo {i + 1} · {p.get('scene') or 'scene unknown'} · {found}"
+        found = ", ".join(f"{d['label'].replace('_', ' ')} {d['confidence']:.0%}" for d in p["detections"])
+        caption = f"Photo {i + 1} · {p.get('scene') or 'photo'}" + (f" · {found}" if found else "")
         data = photo_bytes(p["url"])
         with cols[i % 2]:
             if data is None:
@@ -778,6 +1075,7 @@ def guidelines_tab(report):
     if not explanations:
         st.info("No guideline explanations for this assessment.")
         return
+    intro("What India's accessibility guidelines require for each feature, quoted word for word.")
     labels = {f["feature"]: f["label"] for f in report["scoring"].get("features", [])}
     st.caption("Harmonised Guidelines & Standards for Universal Accessibility in India 2021 (MoHUA). Clauses are "
                "found by hybrid retrieval (BM25 + MiniLM embeddings in pgvector, re-ranked by a cross-encoder); the "
@@ -790,24 +1088,29 @@ def guidelines_tab(report):
                 st.write(c["text_excerpt"])
 
 
+@st.fragment
 def nearby_tab(report):
     loc = report["location"]
-    radius = st.select_slider("Search radius", options=[2, 5, 10, 20, 30], value=10, format_func=lambda v: f"{v} km")
+    intro("Places of the same kind around this one, ranked for the profile chosen in the top bar.")
+    version = f"{report.get('assessment_id')}-{ss.places_token}"
     try:
-        data = call("GET", f"/locations/{loc['location_id']}/alternatives",
-                    params={"radius_km": radius, "limit": 5, "profile": ss.profile})
+        for radius in (3, 5, 10, 20, 30):           # widen until there are a few to choose from
+            data = cached_get(f"/locations/{loc['location_id']}/alternatives", version,
+                              radius_km=radius, limit=5, profile=ss.profile)
+            if len(data["alternatives"]) >= 3:
+                break
     except BackendError as e:
         st.error(str(e))
         return
-    alts, heading = data["alternatives"], "More accessible places nearby"
+    alts, heading = data["alternatives"], f"More accessible places within {radius} km"
     if not alts:
         try:
-            alts = call("GET", f"/locations/{loc['location_id']}/alternatives",
-                        params={"radius_km": radius, "limit": 5, "better_only": "false",
-                                "profile": ss.profile})["alternatives"]
+            alts = cached_get(f"/locations/{loc['location_id']}/alternatives",
+                              f"{report.get('assessment_id')}-{ss.places_token}", radius_km=radius, limit=5,
+                              better_only="false", profile=ss.profile)["alternatives"]
         except BackendError:
             alts = []
-        heading = "Other assessed places of this kind nearby (not more accessible by our evidence)"
+        heading = f"Other assessed places of this kind within {radius} km (not more accessible by our evidence)"
 
     points = [{"name": loc["name"], "lat": loc["latitude"], "lon": loc["longitude"],
                "score": score_text(report["scoring"]), "colour": [220, 38, 38], "r": 150}]
@@ -832,7 +1135,7 @@ def nearby_tab(report):
         if c2.button("Open", key=f"open_{a['location_id']}", use_container_width=True):
             select(a["location_id"])
             st.rerun()
-        if c2.button("⚖ Compare", key=f"cmp_{a['location_id']}", use_container_width=True):
+        if c2.button("Compare", key=f"cmp_{a['location_id']}", use_container_width=True):
             open_compare([loc["location_id"], a["location_id"]], replace=True)
 
     with st.container(border=True):
@@ -840,7 +1143,7 @@ def nearby_tab(report):
                     f"{esc(loc['category'].replace('_', ' '))} OpenStreetMap knows around this place, stores them and "
                     "assesses up to 3 new ones (about a minute each).</span>", unsafe_allow_html=True)
         d1, d2 = st.columns([2, 1])
-        disc_radius = d1.select_slider("Discovery radius", options=[1, 2, 3, 5], value=3,
+        disc_radius = d1.select_slider("Look within", options=[1, 2, 3, 5], value=3,
                                        format_func=lambda v: f"{v} km")
         if d2.button("Discover & assess", key="discover", use_container_width=True, type="primary"):
             with st.spinner("Searching OpenStreetMap and assessing new places…"):
@@ -868,10 +1171,16 @@ def nearby_tab(report):
 
 
 def how_tab(report):
+    intro("How this result was produced: every agent, how long it took, and how well our models score on "
+          "places they never saw.")
+    if report.get("warnings"):
+        with st.expander("Some steps did not complete (this result is not cached)"):
+            for w in report["warnings"]:
+                st.write("•", w)
     trace = report.get("trace") or []
     if trace:
         st.markdown("#### This assessment, step by step (LangGraph)")
-        icons = {"ok": "✅", "skipped": "⏭️", "failed": "⚠️"}
+        icons = {"ok": "✓", "skipped": "–", "failed": "!"}
         st.markdown("".join(
             f"<div class='ev'>{icons.get(t['status'], '•')} <b>{esc(t['agent'])}</b> "
             f"<span class='muted'>{t['seconds']:.1f} s</span> — {esc(t['detail'])}</div>" for t in trace),
@@ -951,8 +1260,8 @@ def how_tab(report):
 
 # ── compare page ────────────────────────────────────────────────────────
 FEATURE_CELL = {
-    ("benefit", "detected"): ("✅", "yes"), ("benefit", "not_detected"): ("❌", "missing"),
-    ("barrier", "detected"): ("⛔", "present"), ("barrier", "not_detected"): ("✅", "none"),
+    ("benefit", "detected"): ("✓", "yes"), ("benefit", "not_detected"): ("✗", "missing"),
+    ("barrier", "detected"): ("✗", "present"), ("barrier", "not_detected"): ("✓", "none"),
 }
 
 
@@ -960,7 +1269,7 @@ def feature_cell(f: dict) -> str:
     if f["status"] == "not_verified":
         return "<span class='muted'>· unknown</span>"
     if f["status"] == "uncertain":
-        return "⚠️ conflicting"
+        return "? conflicting"
     icon, word = FEATURE_CELL.get((f["polarity"], f["status"]), ("?", f["status"]))
     return f"{icon} {word}"
 
@@ -973,9 +1282,11 @@ def distance_km(a: dict, b: dict) -> float:
 
 
 def compare_page():
-    st.markdown("## ⚖ Compare places")
-    names = {p["location_id"]: p["name"] for p in assessed}
-    if ss.pop("compare_dirty", False) or "compare_pick" not in ss:
+    st.markdown("<div class='ptitle'>Compare places</div><div class='page-sub'>Two or three "
+                "places side by side, ranked for the profile chosen in the top bar.</div>", unsafe_allow_html=True)
+    names = {p["location_id"]: p["name"] for p in sorted(assessed, key=lambda p: p["name"].lower())}
+    # option order is alphabetical (not by score), so changing the profile keeps the widget and its picks
+    if ss.pop("compare_dirty", False) or not ss.get("compare_pick"):
         ss.compare_pick = [i for i in ss.compare if i in names]
     picked = st.multiselect("Places to compare (2 or 3)", list(names), max_selections=3, key="compare_pick",
                             format_func=names.get, placeholder="Pick assessed places")
@@ -1031,7 +1342,7 @@ def compare_page():
             lines.append("Not enough evidence to score: " + ", ".join(esc(u) for u in unknown) + ".")
         if len(reports) == 2:
             lines.append(f"They are {distance_km(reports[0]['location'], reports[1]['location']):.1f} km apart.")
-        st.markdown("<div class='card' style='border-left:4px solid #0f766e'>🧭 " + " ".join(lines) + "</div>",
+        st.markdown("<div class='card' style='border-left:3px solid var(--brand)'>" + " ".join(lines) + "</div>",
                     unsafe_allow_html=True)
 
     # headline cards
@@ -1039,10 +1350,10 @@ def compare_page():
     for col, ((score, conf, level), r) in zip(cols, scored):
         loc, s = r["location"], r["scoring"]
         with col:
-            crown = (chip(f"🏆 best for {who}", "good") if loc["location_id"] == best_id and len(ranked) > 1
+            crown = (chip(f"best for {who}", "good") if loc["location_id"] == best_id and len(ranked) > 1
                      else "<span class='chip' style='visibility:hidden'>-</span>")
             st.markdown(f"<div class='card' style='text-align:center'><div class='muted'>"
-                        f"{CATEGORY_ICONS.get(loc['category'], '📍')} {esc(loc['category'].replace('_', ' '))}</div>"
+                        f"{esc(loc['category'].replace('_', ' ').capitalize())}</div>"
                         f"<b style='font-size:1.05rem'>{esc(loc['name'])}</b><div>{crown}</div>"
                         f"{gauge(score, level, conf)}"
                         f"<div class='muted' style='margin-top:4px'>"
@@ -1092,14 +1403,14 @@ def compare_page():
     st.markdown(f"<div class='card'><table class='cmp' style='table-layout:fixed;width:100%'>{cols_html}"
                 f"<thead><tr><th>Feature</th>{head}</tr></thead>"
                 f"<tbody>{''.join(rows)}</tbody></table></div>", unsafe_allow_html=True)
-    st.caption("✅ present (or barrier absent) · ❌ missing · ⛔ barrier present · ⚠️ sources disagree · "
-               "unknown = no evidence either way, never counted as absent. Switch the profile in the sidebar to "
+    st.caption("✓ present (or barrier absent) · ✗ missing or barrier present · ? sources disagree · "
+               "unknown = no evidence either way, never counted as absent. Switch the profile in the top bar to "
                "re-rank for a different visitor.")
 
 # ── photo check page ────────────────────────────────────────────────────
 def photo_page():
-    st.markdown("## 📷 Photo check")
-    st.markdown("<div class='muted'>Take or upload a photo of an entrance, ramp, staircase, lift or parking area. "
+    st.markdown("<div class='ptitle'>Photo check</div>", unsafe_allow_html=True)
+    st.markdown("<div class='muted' style='margin-bottom:12px'>Take or upload a photo of an entrance, ramp, staircase, lift or parking area. "
                 "Our photo model checks it live (quality check → CLIP scene filter → YOLOv8 fine-tuned on "
                 "accessibility datasets) and quotes what the guidelines require. The photo is not stored.</div>",
                 unsafe_allow_html=True)
@@ -1140,13 +1451,13 @@ def photo_page():
             kind = "bad" if barrier else "good"
             word = "seen" if f["detected"] else "not step-free"
             req = f.get("requirement") or {}
-            quote = (f"<div class='ev'>📘 <b>Guideline {esc(req['clause'])}:</b> <span class='quote'>"
+            quote = (f"<div class='ev'><b>Guideline {esc(req['clause'])}:</b> <span class='quote'>"
                      f"“{esc(req['quote'])}”</span></div>") if req else ""
             st.markdown(f"<div class='card feature {kind}'><b>{esc(f['label'])}</b> {chip(word, kind)}"
                         f"<span class='muted'>{esc(f['what'])} · {f['confidence']:.0%}</span>{quote}</div>",
                         unsafe_allow_html=True)
     if res["findings"] and assessed:
-        names = {p["location_id"]: p["name"] for p in assessed}
+        names = {p["location_id"]: p["name"] for p in sorted(assessed, key=lambda p: p["name"].lower())}
         default = list(names).index(ss.location_id) + 1 if ss.location_id in names else 0
         with st.container(border=True):
             st.markdown("**Is this a photo of a place in AccessMap?** <span class='muted'>Its findings are added as a "
@@ -1169,6 +1480,9 @@ def photo_page():
 
 
 # ── page ────────────────────────────────────────────────────────────────
+if ss.get("live"):
+    live_page()
+    st.stop()
 if ss.page == "photo":
     photo_page()
     st.stop()
@@ -1189,8 +1503,8 @@ if report is None or report["location"]["location_id"] != ss.location_id:
     if report is None:
         st.info("This place has no assessment yet.")
         if st.button("Assess it now", type="primary"):
-            show(run_live(f"/locations/{ss.location_id}/assess/start", "Assessing live",
-                          params={"refresh": "false"}))
+            start_live(f"/locations/{ss.location_id}/assess/start", "Assessing this place",
+                       params={"refresh": "false"})
         st.stop()
     ss.report = report
 

@@ -46,9 +46,13 @@ def shot(page, name: str, height: int = 1400) -> None:
     print(f"  saved {path.name}")
 
 
+APP = "http://localhost:8501"
+IDS: dict[str, str] = {}
+
+
 def open_place(page, name: str) -> None:
-    page.locator("[data-testid='stSidebar']").get_by_role("button", name=re.compile(re.escape(name))).first.click()
-    settle(page, 3)
+    page.goto(f"{APP}/?place={IDS[name]}")
+    settle(page, 4)
 
 
 def tab(page, label: str, wait: float = 2.5) -> None:
@@ -69,7 +73,7 @@ def main() -> int:
     ap.add_argument("--photo-place", default="Fergusson College", help="a place whose photos show detections")
     ap.add_argument("--low-place", default="Lal Mahal", help="a low-scoring place, for the recommendations")
     ap.add_argument("--compare", default="Deenanath Mangeshkar Hospital,Ruby Hall Clinic,Jehangir Hospital")
-    ap.add_argument("--profile", default="Parent with a stroller", help="profile shown in the last screenshot")
+    ap.add_argument("--profile", default="Parent with stroller", help="profile shown in the last screenshot")
     args = ap.parse_args()
 
     try:
@@ -77,6 +81,9 @@ def main() -> int:
     except requests.RequestException:
         sys.exit(f"The backend is not running at {args.api} (start it with: uvicorn app.main:app)")
     by_name = {p["name"]: p for p in places}
+    global APP
+    APP = args.app.rstrip("/")
+    IDS.update({n: p["location_id"] for n, p in by_name.items()})
     for name in [args.place, args.photo_place, args.low_place, *args.compare.split(",")]:
         if name not in by_name:
             sys.exit(f"No stored place called {name!r}. Stored: {', '.join(sorted(by_name))}")
@@ -116,21 +123,16 @@ def main() -> int:
         print("compare")
         first, *others = args.compare.split(",")
         open_place(page, first)
-        page.get_by_role("button", name=re.compile("Compare with others")).click()
-        settle(page, 2)
-        for name in others:
-            page.locator("[data-testid='stMultiSelect']").first.click()
-            page.wait_for_timeout(600)
-            page.get_by_role("option", name=name).click()
-            page.keyboard.press("Escape")
-            settle(page, 2)
+        page.locator(".st-key-scorecard").get_by_role("button", name="Compare").click()
+        settle(page, 3)
         scroll_top(page)
         shot(page, "09_compare", 2300)
 
         print("profile")
-        page.locator("[data-testid='stSidebar'] [data-testid='stSelectbox']").first.click()
+        page.locator(".st-key-profilepick button").first.click()
         page.wait_for_timeout(600)
-        page.get_by_role("option", name=re.compile(re.escape(args.profile))).click()
+        page.get_by_text(args.profile, exact=True).click()
+        page.keyboard.press("Escape")
         settle(page, 2)
         scroll_top(page)
         shot(page, "10_compare_other_profile", 1500)
