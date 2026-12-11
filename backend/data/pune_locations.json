@@ -145,5 +145,13 @@
     "query": "Lal Mahal Pune",
     "osm_ref": "W217271037",
     "note": "Replaces Sinhagad Fort, which lies outside the Pune search box (18.36 N)"
+  },
+  {
+    "key": "vit",
+    "name": "Vishwakarma Institute of Technology",
+    "category": "college",
+    "query": "Vishwakarma Institute of Technology",
+    "note": "Our college (Bibwewadi); demo place, not part of the text model's test set",
+    "osm_ref": "W213874316"
   }
 ]

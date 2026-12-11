@@ -163,3 +163,12 @@ def test_recommendation_quality():
     assert (r["low_score_places"], r["places_with_an_alternative"], r["suggestions"]) == (2, 1, 2)
     assert r["share_better"] == 1.0 and r["mean_gain"] == 20 and r["mean_distance_km"] == 3.0
     assert ev.recommendation_quality([])["share_better"] is None
+
+
+def test_source_outcomes_read_every_status_format():
+    assert ev.source_outcome("ok: 6 photos naming the place (dropped: 2 too small)") == "found evidence"
+    assert ev.source_outcome("ok: no photo naming the place") == "found nothing"
+    assert ev.source_outcome("ok: nothing relevant in 15 results") == "found nothing"
+    assert ev.source_outcome("not searched: RuntimeError: quota") == "failed"
+    assert ev.source_outcome("unavailable: timeout") == "failed"
+    assert ev.source_outcome("ok (5 kept)") == "found evidence"

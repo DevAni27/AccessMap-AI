@@ -464,7 +464,7 @@ def header(report):
         lvl_kind = {"high": "good", "moderate": "brand", "low": "mid", "insufficient": "none"}.get(level, "none")
         st.markdown(chip(f"{icon} {loc['category'].replace('_', ' ')}", "outline")
                     + chip(f"{level} evidence", lvl_kind)
-                    + (chip("from cache", "outline") if report.get("cached") else ""), unsafe_allow_html=True)
+                    , unsafe_allow_html=True)
         present = [f["label"] for f in s["features"] if f["polarity"] == "benefit" and f["status"] == "detected"]
         barriers = [f["label"] for f in s["features"] if f["polarity"] == "barrier" and f["status"] == "detected"]
         absent = [f["label"] for f in s["features"] if f["polarity"] == "benefit" and f["status"] == "not_detected"]

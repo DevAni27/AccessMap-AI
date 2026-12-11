@@ -1,0 +1,47 @@
+{
+ "generated": "2026-12-12T00:48",
+ "coverage": {
+  "places": 21,
+  "complete": 21,
+  "levels": {
+   "insufficient": 6,
+   "low": 13,
+   "moderate": 2,
+   "high": 0
+  },
+  "mean_confidence": 18.347619047619048,
+  "mean_categories_assessed": 1.8095238095238095,
+  "categories_total": 7
+ },
+ "features": {
+  "facts": 81,
+  "verdicts": 27,
+  "agree": 24,
+  "false_absent": 0,
+  "false_present": 3
+ },
+ "scores": [
+  {
+   "label": "all rated places",
+   "n": 21,
+   "mae": 20.52857142857143,
+   "spearman": 0.4693924847481345
+  },
+  {
+   "label": "places with at least low evidence",
+   "n": 15,
+   "mae": 19.32,
+   "spearman": 0.5681493747945398
+  }
+ ],
+ "recommendations": {
+  "low_score_places": 14,
+  "places_with_an_alternative": 14,
+  "suggestions": 36,
+  "share_better": 1.0,
+  "share_same_category": 1.0,
+  "mean_gain": 13.402777777777779,
+  "mean_distance_km": 2.1819444444444445,
+  "mean_confidence": 32.2
+ }
+}

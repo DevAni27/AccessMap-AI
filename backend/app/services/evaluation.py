@@ -17,6 +17,7 @@ Three questions, three kinds of numbers:
 Pure functions (testable without a database) + one function that reads rows.
 """
 
+import re
 import json
 import math
 from dataclasses import dataclass, field
@@ -64,8 +65,10 @@ class Agreement:
 
 
 def source_outcome(status: str) -> str:
-    if status.startswith("unavailable"):
+    if status.startswith(("unavailable", "not searched")):
         return "failed"
+    if re.match(r"ok: [1-9]\d* ", status):          # "ok: 6 photos naming the place" (image search)
+        return "found evidence"
     return "found nothing" if status.startswith("ok:") else "found evidence"
 
 

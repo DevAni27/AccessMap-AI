@@ -244,6 +244,18 @@
         "lift_or_elevator_sign": null
       },
       "basis": ""
+    },
+    "vit": {
+      "name": "Vishwakarma Institute of Technology",
+      "overall_1to5": null,
+      "google_maps": {
+        "accessible_entrance": null,
+        "accessible_parking_sign": null,
+        "accessible_toilet_sign": null,
+        "accessible_seating": null,
+        "lift_or_elevator_sign": null
+      },
+      "basis": ""
     }
   }
 }
