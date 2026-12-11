@@ -27,7 +27,7 @@ def is_reusable(row: Evidence) -> bool:
             and not any(v.startswith("unavailable") for v in status.values()))
 
 
-def collect_evidence(db: Session, location: Location) -> Evidence:
+def collect_evidence(db: Session, location: Location, progress=None) -> Evidence:
     """Run the Web Evidence agent for a location and store the result as a
     new Evidence row (earlier runs are kept)."""
     agent_input = WebEvidenceInput(
@@ -38,7 +38,7 @@ def collect_evidence(db: Session, location: Location) -> Evidence:
         osm_ref=location.osm_ref,
     )
     try:
-        result = fetch_web_evidence(agent_input)
+        result = fetch_web_evidence(agent_input, progress=progress) if progress else fetch_web_evidence(agent_input)
     except Exception as e:
         raise ServiceError(502, f"Web evidence retrieval failed: {e}")
 

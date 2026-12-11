@@ -11,6 +11,7 @@ Set ACCESSMAP_API if the backend is not on http://localhost:8000.
 
 import base64
 import hashlib
+import time
 import html
 import io
 import os
@@ -83,6 +84,13 @@ h1, h2, h3 { color: var(--ink); letter-spacing: -0.02em; }
               padding: 10px 12px; font-size: .84rem; }
 .flow .step b { display: block; color: var(--brand); margin-bottom: 3px; }
 
+.live .live-step { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 7px 0;
+                   border-top: 1px solid var(--line); font-size: .92rem; }
+.live .live-step.running b { color: var(--brand); }
+.live .st { text-align: center; padding-top: 2px; }
+.pulse { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--brand-2);
+         animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.1); } }
 .cmp { width: 100%; border-collapse: collapse; font-size: .9rem; table-layout: fixed; }
 .cmp th:first-child { width: 30%; }
 .cmp th, .cmp td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: center; }
@@ -320,18 +328,66 @@ def open_compare(ids: list[str], replace: bool = False):
     st.rerun()
 
 
-def assess(query: str, refresh: bool = False):
-    with st.spinner("Finding the place, reading map data, web pages and photos, running the models… "
-                    "(up to 2 minutes for a new place)"):
+AGENT_ICONS = {"Location resolution": "📍", "Web evidence retrieval": "🌐", "Text analysis": "📝",
+               "Image analysis": "📷", "User feedback": "👤", "Evidence fusion & scoring": "🧮",
+               "Guideline RAG": "📘", "Recommendation": "🧭", "Stored assessment": "💾"}
+STATUS_ICONS = {"running": "<span class='pulse'></span>", "ok": "✅", "skipped": "⏭️", "failed": "⚠️"}
+
+
+def timeline_html(title: str, job: dict) -> str:
+    rows = []
+    for step in job["steps"]:
+        secs = "" if step["status"] == "running" else f"<span class='muted'>{step['seconds']:.1f} s</span>"
+        rows.append(f"<div class='live-step {step['status']}'><div class='st'>{STATUS_ICONS.get(step['status'], '•')}"
+                    f"</div><div><b>{AGENT_ICONS.get(step['agent'], '•')} {esc(step['agent'])}</b> {secs}"
+                    f"<div class='muted'>{esc(step['detail'])}</div></div></div>")
+    state = {"running": "running…", "done": "done ✓", "failed": "stopped"}[job["status"]]
+    return (f"<div class='card live'><div style='display:flex;justify-content:space-between'><b>{esc(title)}</b>"
+            f"<span class='muted'>{job['elapsed']:.0f} s · {state}</span></div>{''.join(rows)}</div>")
+
+
+def run_live(start_path: str, title: str, **kw) -> dict | None:
+    """Start an assessment job and draw each agent as it runs; returns the report."""
+    try:
+        job_id = call("POST", start_path, **kw)["job_id"]
+    except BackendError as e:
+        st.error(str(e))
+        return None
+    box = st.empty()
+    started = time.time()
+    while True:
         try:
-            report = call("POST", "/assess", timeout=ASSESS_TIMEOUT, json={"query": query.strip(), "refresh": refresh})
+            job = call("GET", f"/assess/jobs/{job_id}")
         except BackendError as e:
             st.error(str(e))
-            return
+            return None
+        box.markdown(timeline_html(title, job), unsafe_allow_html=True)
+        if job["status"] == "done":
+            time.sleep(1.5)                       # let the finished timeline be seen
+            return job["result"]
+        if job["status"] == "failed":
+            st.error(job["error"])
+            return None
+        if time.time() - started > ASSESS_TIMEOUT:
+            st.error("The assessment is taking too long; try again (finished steps are cached).")
+            return None
+        time.sleep(0.6)
+
+
+def show(report: dict | None):
+    if report is None:
+        return
     ss.location_id = report["location"]["location_id"]
     ss.report = report
+    ss.page = "place"
     ss.places_token += 1
+    st.query_params.clear()
+    st.query_params["place"] = ss.location_id
     st.rerun()
+
+
+def assess(query: str, refresh: bool = False):
+    show(run_live("/assess/start", f"Assessing “{query.strip()}” live", json={"query": query.strip(), "refresh": refresh}))
 
 
 # ── sidebar: stored places ──────────────────────────────────────────────
@@ -502,6 +558,11 @@ def header(report):
             open_compare([loc["location_id"]])
         st.link_button("🧭 Directions", "https://www.google.com/maps/dir/?api=1&destination="
                        f"{loc['latitude']},{loc['longitude']}", use_container_width=True)
+        live = st.button("▶ Run all agents live", use_container_width=True, key="run_live",
+                         help="Collect fresh evidence and run every agent again, step by step (1–2 minutes)")
+    if live:
+        show(run_live(f"/locations/{loc['location_id']}/assess/start", f"Re-assessing {loc['name']} live",
+                      params={"refresh": "true"}))
 
     if report.get("summary"):
         st.markdown(f"<div class='card' style='border-left:4px solid #0f766e'><b>In short:</b> "
@@ -1128,14 +1189,8 @@ if report is None or report["location"]["location_id"] != ss.location_id:
     if report is None:
         st.info("This place has no assessment yet.")
         if st.button("Assess it now", type="primary"):
-            with st.spinner("Assessing…"):
-                try:
-                    ss.report = call("POST", f"/locations/{ss.location_id}/assess", timeout=ASSESS_TIMEOUT)
-                except BackendError as e:
-                    st.error(str(e))
-                    st.stop()
-            ss.places_token += 1
-            st.rerun()
+            show(run_live(f"/locations/{ss.location_id}/assess/start", "Assessing live",
+                          params={"refresh": "false"}))
         st.stop()
     ss.report = report
 

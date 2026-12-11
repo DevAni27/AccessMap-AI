@@ -757,3 +757,16 @@ def test_a_failing_image_search_is_noted_not_fatal(monkeypatch):
     out = we.fetch_web_evidence(make_input())
     assert out.source_status["image_search"] == "not searched: RuntimeError: quota"
     assert out.image_urls == []
+
+
+def test_each_phase_is_reported_for_the_live_timeline(monkeypatch):
+    monkeypatch.setattr(we, "_lookup_object", lambda ref: None)
+    monkeypatch.setattr(we, "_ddgs_text", lambda q, n: [])
+    monkeypatch.setattr(we, "_commons_files_near", lambda *a, **k: [])
+    monkeypatch.setattr(we, "_search_commons_files", lambda *a, **k: [])
+    said = []
+    we.fetch_web_evidence(make_input(), progress=said.append)
+    assert [m[:3] for m in said] == ["1/5", "2/5", "3/5", "4/5", "5/5"]
+    said.clear()
+    we.fetch_web_evidence(make_input(), full_text=False, progress=said.append)
+    assert [m[:3] for m in said] == ["1/5", "2/5", "4/5"]

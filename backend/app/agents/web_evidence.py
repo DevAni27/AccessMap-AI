@@ -634,9 +634,12 @@ def full_text_sentences(source_urls: list[str], tags: dict, names: list[str],
     return sentences
 
 
-def fetch_web_evidence(input: WebEvidenceInput, full_text: bool = True) -> WebEvidenceOutput:
+def fetch_web_evidence(input: WebEvidenceInput, full_text: bool = True, progress=None) -> WebEvidenceOutput:
     """full_text=False skips reading result pages and the official website
-    (scripts that read them themselves)."""
+    (scripts that read them themselves). progress(message) reports each
+    phase (the app's live timeline)."""
+    say = progress or (lambda message: None)
+    say("1/5 OpenStreetMap: looking up the place's map tags")
     status: dict[str, str] = {}
     tags: dict = {}
     alt_names: list[str] = []
@@ -662,7 +665,10 @@ def fetch_web_evidence(input: WebEvidenceInput, full_text: bool = True) -> WebEv
     names = [_clean_name(input.location_name) or input.location_name] + alt_names
 
     # 2. Web text
+    say(f"2/5 Google (Serper): searching accessibility mentions of “{names[0]}”")
     text_snippets, source_urls, status["web_text"] = search_text_results(names)
+    if full_text:
+        say(f"3/5 reading the result pages ({len(source_urls)} found) and the official website")
     website_photos: list[str] = []
     sentences = full_text_sentences(source_urls, tags, names, status, website_photos) if full_text else []
 
@@ -675,6 +681,7 @@ def fetch_web_evidence(input: WebEvidenceInput, full_text: bool = True) -> WebEv
     # The third run showed why all tiers are collected and then ranked: the
     # first match (two unnamed photos at Seasons Mall's map point) used to
     # hide five photos called "Seasons_Mall,_Pune_0n".
+    say("4/5 photos: Wikimedia Commons (taken at or named after the place)")
     image_urls: list[str] = []
     has_coords = bool(input.latitude or input.longitude)
     try:
@@ -719,6 +726,7 @@ def fetch_web_evidence(input: WebEvidenceInput, full_text: bool = True) -> WebEv
     if added:
         status["images"] = status.get("images", "ok") + f"; {added} from the official website"
     if full_text and len(image_urls) < MAX_TOTAL_IMAGES:
+        say("5/5 photos: web image search for the entrance")
         try:
             found, dropped = search_photos(names)
             added = _add_new(image_urls, found, MAX_TOTAL_IMAGES)

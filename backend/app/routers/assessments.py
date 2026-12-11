@@ -27,6 +27,28 @@ def assess_by_name(body: AssessRequest, db: Session = Depends(get_db)):
     return assessment_service.assess_location(db, location, refresh=body.refresh)
 
 
+@router.post("/assess/start")
+def start_assessment(body: AssessRequest):
+    """Like POST /assess, but returns at once with a job id; GET /assess/jobs/{id}
+    shows each agent as it runs (the app's live timeline), then the result."""
+    from app.services import jobs
+    return {"job_id": jobs.start(body.query.strip(), body.refresh)}
+
+
+@router.post("/locations/{location_id}/assess/start")
+def start_location_assessment(location_id: str, refresh: bool = True, db: Session = Depends(get_db)):
+    """Run every agent again for a stored place, live (fresh evidence by default)."""
+    from app.services import jobs
+    get_location(db, location_id)
+    return {"job_id": jobs.start("", refresh, location_id=location_id)}
+
+
+@router.get("/assess/jobs/{job_id}")
+def assessment_job(job_id: str):
+    from app.services import jobs
+    return jobs.get(job_id)
+
+
 @router.post("/locations/{location_id}/assess", response_model=AssessmentResponse)
 def assess_location(location_id: str, refresh: bool = False, db: Session = Depends(get_db)):
     return assessment_service.assess_location(db, get_location(db, location_id), refresh=refresh)

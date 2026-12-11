@@ -340,7 +340,10 @@ def run_pipeline(
     allow_discovery: bool = True,
     trace: list[AgentStep] | None = None,
     reuse: dict | None = None,
+    progress=None,
 ) -> AssessmentReport:
+    """progress(AgentStep): called as each agent starts ("running") and
+    finishes, for the live timeline in the app (the graph is streamed)."""
     sentences = sentences or []
     source_status = source_status or {}
     # A source that FAILED is different from one that found nothing: it makes
@@ -349,13 +352,15 @@ def run_pipeline(
         f"evidence source '{source}' {status}"
         for source, status in source_status.items() if status.startswith("unavailable")
     ]
-    state = get_graph().invoke(
-        {"location": location, "location_db_id": location_db_id, "osm_tags": osm_tags, "image_urls": image_urls,
-         "text_snippets": text_snippets, "sentences": sentences, "feedback_observations": feedback_observations or [],
-         "allow_recommend": allow_recommend, "allow_discovery": allow_discovery, "reuse": reuse,
-         "observations": [], "warnings": warnings, "trace": list(trace or [])},
-        config={"configurable": {"db": db}},
-    )
+    inputs = {"location": location, "location_db_id": location_db_id, "osm_tags": osm_tags, "image_urls": image_urls,
+              "text_snippets": text_snippets, "sentences": sentences, "feedback_observations": feedback_observations or [],
+              "allow_recommend": allow_recommend, "allow_discovery": allow_discovery, "reuse": reuse,
+              "observations": [], "warnings": warnings, "trace": list(trace or [])}
+    config = {"configurable": {"db": db}}
+    if progress is None:
+        state = get_graph().invoke(inputs, config=config)
+    else:
+        state = _stream(inputs, config, progress)
     warnings = state["warnings"]
     return AssessmentReport(
         location=location,
@@ -376,6 +381,39 @@ def run_pipeline(
         trace=state["trace"],
         recommendation=state.get("recommendation"),
     )
+
+
+# What starts when a step finishes (for the live timeline).
+PARALLEL_AGENTS = ("Text analysis", "Image analysis", "User feedback")
+STARTS_NEXT = {"Evidence fusion & scoring": "Guideline RAG", "Guideline RAG": "Recommendation"}
+RUNNING_DETAIL = {
+    "Text analysis": "the fine-tuned DeBERTa model is reading every sentence",
+    "Image analysis": "downloading photos; CLIP scene check, then our YOLOv8 model",
+    "User feedback": "collecting visitor reports",
+    "Guideline RAG": "BM25 + MiniLM retrieval, cross-encoder re-ranking, verbatim clause quotes",
+    "Recommendation": "looking for more accessible places nearby (PostGIS, OpenStreetMap discovery)",
+}
+
+
+def _running(agent: str) -> AgentStep:
+    return AgentStep(agent=agent, status="running", detail=RUNNING_DETAIL.get(agent, ""))
+
+
+def _stream(inputs: dict, config: dict, progress) -> dict:
+    """graph.invoke, but each agent's step is reported the moment it finishes."""
+    for agent in PARALLEL_AGENTS:
+        progress(_running(agent))
+    state = None
+    for mode, chunk in get_graph().stream(inputs, config=config, stream_mode=["updates", "values"]):
+        if mode == "values":
+            state = chunk
+            continue
+        for update in (chunk or {}).values():
+            for step in (update or {}).get("trace", []) if isinstance(update, dict) else []:
+                progress(step)
+                if step.agent in STARTS_NEXT:
+                    progress(_running(STARTS_NEXT[step.agent]))
+    return state
 
 
 # ── database side: caching and storage ───────────────────────────────────
@@ -421,13 +459,18 @@ def _usable_cached_assessment(db: Session, location_id: str) -> Assessment | Non
     return None if newer_evidence else row
 
 
-def assess_location(db: Session, location: Location, refresh: bool = False, recommend: bool = True) -> AssessmentResponse:
+def assess_location(db: Session, location: Location, refresh: bool = False, recommend: bool = True,
+                    progress=None) -> AssessmentResponse:
     """recommend=False: no automatic search for alternatives (used when the
     discovery agent assesses a neighbour, so it cannot recurse)."""
     from app.services.feedback import feedback_observations, list_feedback
     if not refresh:
         cached = _usable_cached_assessment(db, location.id)
         if cached is not None:
+            if progress:
+                progress(AgentStep(agent="Stored assessment", status="ok",
+                                   detail="assessed earlier with the current models: shown from the database "
+                                          "(tick 'Fresh evidence' to run every agent again)"))
             return _respond(cached, cached=True)
 
     # Reuse stored evidence unless asked to refresh or it has gone stale, so
@@ -437,12 +480,20 @@ def assess_location(db: Session, location: Location, refresh: bool = False, reco
     reused = not (refresh or evidence is None or not _is_fresh(evidence.created_at)
                   or not evidence_service.is_reusable(evidence))
     if not reused:
-        evidence = evidence_service.collect_evidence(db, location)
+        if progress:
+            progress(AgentStep(agent="Web evidence retrieval", status="running",
+                               detail="OpenStreetMap tags, Google results (Serper), the pages behind them, "
+                                      "the official website, Wikimedia Commons and image-search photos"))
+        evidence = (evidence_service.collect_evidence(db, location, progress=lambda message: progress(AgentStep(
+            agent="Web evidence retrieval", status="running", detail=message)))
+            if progress else evidence_service.collect_evidence(db, location))
     sentences = evidence_service.stored_sentences(evidence)
     step = AgentStep(agent="Web evidence retrieval", status="ok", seconds=round(time.time() - t0, 2),
                      detail=("reused stored evidence; " if reused else "")
                      + f"{len(evidence.osm_tags or [])} map tags, {len(evidence.text_snippets or [])} snippets, "
                        f"{len(sentences)} page/website sentences, {len(evidence.image_urls or [])} photos")
+    if progress:
+        progress(step)
 
     report = run_pipeline(
         to_output(location),
@@ -457,6 +508,7 @@ def assess_location(db: Session, location: Location, refresh: bool = False, reco
         location_db_id=location.id,
         allow_recommend=recommend,
         trace=[step],
+        progress=progress,
     )
 
     row = Assessment(
