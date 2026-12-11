@@ -26,6 +26,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 
 from app.features import FEATURES
 from app.schemas import AssessmentReport, PlaceSummary
+from app.services.summary import summary_sentence  # noqa: F401  (re-exported: the PDF opens with it)
 
 BRAND = colors.HexColor("#0f766e")
 INK = colors.HexColor("#0f172a")
@@ -67,33 +68,6 @@ def e(text) -> str:
     return escape(str(text or ""))
 
 
-def summary_sentence(report: AssessmentReport) -> str:
-    """The report's opening paragraph, by template."""
-    s, loc = report.scoring, report.location
-    feats = {f.feature: f for f in s.features}
-    found = [feats[k].label.lower() for k in s.verified_features if k in feats]
-    barriers = [feats[k].label.lower() for k in s.barrier_features if k in feats]
-    absent = [feats[k].label.lower() for k in s.absent_features if k in feats]
-    unverified = len(s.unverified_features)
-    if s.evidence_level == "insufficient":
-        head = (f"Too little evidence was found about {loc.name} for an accessibility score; the number shown is a "
-                f"neutral placeholder, not a verdict.")
-    else:
-        head = (f"{loc.name} scores {s.overall_score:.0f} out of 100 for wheelchair accessibility, with "
-                f"{s.evidence_level} evidence (confidence {s.confidence_score:.0f}%).")
-    parts = [head]
-    if found:
-        parts.append("The evidence indicates " + ", ".join(found) + ".")
-    if barriers:
-        parts.append("Reported barriers: " + ", ".join(barriers) + ".")
-    if absent:
-        parts.append("Reported missing: " + ", ".join(absent) + ".")
-    if unverified:
-        parts.append(f"{unverified} of {len(s.features)} features could not be verified either way and should be "
-                     f"checked on site.")
-    return " ".join(parts)
-
-
 def build_pdf(report: AssessmentReport, alternatives: list[PlaceSummary] | None = None) -> bytes:
     font, bold = _font()
     ss = getSampleStyleSheet()
@@ -121,7 +95,7 @@ def build_pdf(report: AssessmentReport, alternatives: list[PlaceSummary] | None 
                   Paragraph("out of 100", centre),
                   Paragraph(f"confidence {s.confidence_score:.0f}% · {e(s.evidence_level)} evidence", centre)]
     stats = (f"<b>{ev.osm_tag_count}</b> map tags · <b>{ev.sentences_read or ev.snippet_count}</b> sentences read · "
-             f"<b>{sum(p.kept for p in report.photos) if report.photos else ev.image_count}</b> photos analysed · "
+             f"<b>{sum(p.kept for p in report.photos)}</b> photos analysed · "
              f"<b>{len(report.explanations)}</b> guideline clauses")
     t = Table([[score_cell, [Paragraph(e(summary_sentence(report)), body), Spacer(1, 4), Paragraph(stats, small)]]],
               colWidths=[45 * mm, 125 * mm])
@@ -159,6 +133,29 @@ def build_pdf(report: AssessmentReport, alternatives: list[PlaceSummary] | None 
     ct.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9"))]))
     story.append(ct)
+
+    # what to fix (owner's plan): the top items, with the score they add
+    try:
+        from app.services.fixes import improvement_plan
+        plan = improvement_plan(report)
+    except Exception:
+        plan = None
+    if plan and plan.fixes and b != "none":
+        story.append(Paragraph("What to fix first", h2))
+        story.append(Paragraph(f"Fixing everything below would raise the wheelchair score from "
+                               f"{plan.current_score:.0f} to about {plan.potential_score:.0f}. Gains are computed by "
+                               f"re-scoring the place with the fix confirmed.", small))
+        rows = [[Paragraph("<b>Fix</b>", small), Paragraph("<b>Why</b>", small), Paragraph("<b>+ points</b>", small)]]
+        for fx in plan.fixes[:6]:
+            req = fx.requirement or {}
+            why = e(fx.problem_label) + (f"<br/><font color='{MUTED.hexval()}'>Guideline {e(req.get('clause'))}: "
+                                          f"“{e(req.get('quote'))}”</font>" if req else "")
+            rows.append([Paragraph(f"<b>{e(fx.label)}</b><br/>{e(fx.action)}", body), Paragraph(why, small),
+                         Paragraph(f"+{fx.gain:.0f}", body)])
+        ft = Table(rows, colWidths=[70 * mm, 82 * mm, 18 * mm], repeatRows=1)
+        ft.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9"))]))
+        story.append(ft)
 
     # features
     feats = {f.feature: f for f in s.features}

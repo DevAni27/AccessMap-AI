@@ -26,7 +26,7 @@ def test_models_page_reads_every_result_file(tmp_path, monkeypatch):
 
 
 def test_missing_files_are_null(tmp_path, monkeypatch, client):
-    for name in ("TEXT_RESULTS", "YOLO_META", "RETRIEVAL_EVAL", "EVALUATION"):
+    for name in ("TEXT_RESULTS", "YOLO_META", "RETRIEVAL_EVAL", "EVALUATION", "BENCHMARK"):
         monkeypatch.setattr(about, name, tmp_path / "missing")
     assert client.get("/about/models").json() == {"text_model": None, "photo_model": None, "retrieval": None,
-                                                  "evaluation": None}
+                                                  "evaluation": None, "benchmark": None}

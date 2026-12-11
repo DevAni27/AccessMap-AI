@@ -385,8 +385,10 @@ def _is_fresh(created_at: datetime | None) -> bool:
 
 
 def _respond(row: Assessment, cached: bool) -> AssessmentResponse:
+    from app.services.summary import summary_sentence
     report = AssessmentReport.model_validate(row.report)
-    return AssessmentResponse(**report.model_dump(), assessment_id=row.id, cached=cached)
+    return AssessmentResponse(**report.model_dump(), assessment_id=row.id, cached=cached,
+                              summary=summary_sentence(report))
 
 
 def latest_assessment(db: Session, location_id: str) -> Assessment | None:

@@ -109,6 +109,74 @@ def discover_alternatives(
     return recommendation.discover_alternatives(db, location_id, radius_km, assess)
 
 
+@router.get("/locations/{location_id}/fixes")
+def improvement_plan(location_id: str, profile: str | None = None, db: Session = Depends(get_db)):
+    """What the owner should fix first: each missing feature or barrier with the
+    guideline's requirement and the score points it would add (for `profile`)."""
+    from app.schemas import AssessmentReport
+    from app.services.fixes import improvement_plan as plan
+    if profile is not None and profile not in PROFILES:
+        raise HTTPException(422, f"Unknown profile {profile!r}; choose from: {', '.join(PROFILES)}")
+    get_location(db, location_id)
+    row = assessment_service.latest_assessment(db, location_id)
+    if row is None:
+        raise HTTPException(404, "No assessment yet for this place")
+    return plan(AssessmentReport.model_validate(row.report), profile)
+
+
+class PhotoCheckIn(BaseModel):
+    image_base64: str = Field(description="the photo (JPEG / PNG / WebP), base64-encoded")
+    location_id: str | None = Field(None, description="with add_as_evidence: the place the photo shows")
+    add_as_evidence: bool = False
+
+
+MAX_UPLOAD_CHARS = 7_000_000          # about 5 MB of image once decoded
+
+
+@router.post("/photo-check")
+def photo_check(body: PhotoCheckIn, db: Session = Depends(get_db)):
+    """Run the photo agent (quality check, CLIP scene filter, our YOLOv8) on one
+    uploaded photo; each finding comes with the guideline's requirement. With
+    add_as_evidence the findings become visitor reports for the place and it is
+    re-scored. The photo itself is never stored."""
+    import base64
+    import binascii
+    from app.agents import image_analysis
+    from app.agents.rag_verification import requirement
+    from app.features import FEATURES
+    if len(body.image_base64) > MAX_UPLOAD_CHARS:
+        raise HTTPException(413, "The photo is too large (5 MB at most)")
+    try:
+        data = base64.b64decode(body.image_base64.split(",", 1)[-1], validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(422, "image_base64 is not valid base64")
+    location = get_location(db, body.location_id) if body.location_id else None
+    try:
+        result = image_analysis.check_photo(data)
+    except image_analysis.ImageAnalysisError as e:
+        raise HTTPException(503, f"The photo model is not available: {e}")
+    category = location.category if location else ""
+    findings = []
+    for feature, (detected, confidence, what) in result["findings"].items():
+        try:
+            quote = requirement(feature, category)
+        except Exception:
+            quote = None
+        findings.append({"feature": feature, "label": FEATURES[feature].label, "detected": detected,
+                         "confidence": confidence, "what": what, "requirement": quote})
+    out = {**{k: v for k, v in result.items() if k != "findings"},
+           "detections": [d.model_dump() for d in result["detections"]], "findings": findings,
+           "added_to": None, "assessment": None}
+    if body.add_as_evidence and location is not None and findings:
+        from app.services import feedback as feedback_service
+        for f in findings:
+            feedback_service.add_feedback(db, location.id, f["feature"], "present" if f["detected"] else "absent",
+                                          f"visitor photo: {f['what']} ({f['confidence']:.0%})")
+        out["added_to"] = location.name
+        out["assessment"] = assessment_service.rescore(db, location).model_dump(mode="json")
+    return out
+
+
 @router.get("/places", response_model=list[PlaceSummary])
 def list_places(category: str | None = None, profile: str | None = None, db: Session = Depends(get_db)):
     """Every stored place with the headline numbers of its latest assessment

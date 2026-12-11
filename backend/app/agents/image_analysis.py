@@ -459,6 +459,31 @@ def analyze_images(input: ImageAnalysisInput, detector=None, scene_model=None) -
     )
 
 
+def check_photo(data: bytes, detector=None, scene_model=None) -> dict:
+    """One uploaded photo through the same steps as the agent (quality check,
+    CLIP scene filter, our YOLO model): {"kept", "reason", "scene",
+    "relevance", "detections", "findings"}; findings: feature -> (detected?,
+    confidence, what was seen). Nothing is stored."""
+    if len(data) > MAX_IMAGE_BYTES:
+        return {"kept": False, "reason": f"larger than {MAX_IMAGE_BYTES // 1_000_000} MB", "scene": None,
+                "relevance": None, "detections": [], "findings": {}}
+    img, why = open_image(data)
+    if img is None:
+        return {"kept": False, "reason": why, "scene": None, "relevance": None, "detections": [], "findings": {}}
+    try:
+        detector = detector or get_detector()
+    except Exception as e:
+        raise ImageAnalysisError(str(e)) from e
+    scene_model = scene_model if scene_model is not None else get_scene_model()
+    scene, relevance, other = scene_model.classify([img])[0] if scene_model is not None else (None, None, "")
+    if relevance is not None and relevance < RELEVANCE_MIN:
+        return {"kept": False, "reason": f"looks like {other}, not a building or its facilities", "scene": scene,
+                "relevance": round(relevance, 3), "detections": [], "findings": {}}
+    boxes = detector.detect([img])[0]
+    return {"kept": True, "reason": "", "scene": scene, "relevance": None if relevance is None else round(relevance, 3),
+            "detections": boxes, "findings": features_in_photo(scene, boxes)}
+
+
 if __name__ == "__main__":
     # Live test: python -m app.agents.image_analysis "Place name" URL [URL ...]
     import sys

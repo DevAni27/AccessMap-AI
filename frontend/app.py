@@ -9,6 +9,8 @@ A thin client: every number on screen comes from the FastAPI backend.
 Set ACCESSMAP_API if the backend is not on http://localhost:8000.
 """
 
+import base64
+import hashlib
 import html
 import io
 import os
@@ -93,6 +95,23 @@ h1, h2, h3 { color: var(--ink); letter-spacing: -0.02em; }
 section[data-testid="stSidebar"] .stButton button { justify-content: flex-start; text-align: left;
         border-radius: 10px; font-size: .88rem; }
 .stTabs [data-baseweb="tab"] { font-weight: 600; }
+</style>""", unsafe_allow_html=True)
+
+
+if st.session_state.get("a11y"):
+    st.markdown("""<style>
+html, body, .stMarkdown, .stMarkdown p, .stMarkdown li, label, .stButton button { font-size: 1.14rem !important; }
+:root { --muted: #1f2937; --line: #475569; --brand: #0b4f4a; --ink: #000000; }
+.muted, .bar-label small, .ev, .quote { color: #111827 !important; }
+.card, .stat { border: 2px solid #334155 !important; box-shadow: none !important; }
+.chip { border: 1.5px solid #0f172a !important; font-size: .9rem !important; }
+.chip.good { background: #bbf7d0 !important; color: #052e16 !important; }
+.chip.bad { background: #fecaca !important; color: #450a0a !important; }
+.chip.mid { background: #fde68a !important; color: #422006 !important; }
+a, .ev a { text-decoration: underline !important; color: #0b4f4a !important; }
+button:focus-visible, a:focus-visible, input:focus-visible, [role="tab"]:focus-visible
+  { outline: 3px solid #f59e0b !important; outline-offset: 2px; }
+.bar { height: 16px !important; border: 1px solid #334155; }
 </style>""", unsafe_allow_html=True)
 
 
@@ -223,6 +242,38 @@ def score_text(entity: dict) -> str:
     return "—" if score is None or level == "insufficient" else f"{score:.0f}"
 
 
+OFFLINE_MAP = os.environ.get("ACCESSMAP_OFFLINE_MAP") == "1"   # no map tiles (no internet): a plain SVG map
+
+
+def place_map(points: list[dict], centre: tuple[float, float], zoom: float, height: int) -> None:
+    """Points on a map (pydeck + CARTO tiles), or a tile-free SVG map when
+    ACCESSMAP_OFFLINE_MAP=1 (an offline demo machine)."""
+    if not OFFLINE_MAP:
+        layer = pdk.Layer("ScatterplotLayer", data=points, get_position="[lon, lat]", get_fill_color="colour",
+                          get_radius="r", radius_min_pixels=7, pickable=True, opacity=0.85)
+        st.pydeck_chart(pdk.Deck(layers=[layer], map_provider="carto", map_style="light",
+                                 initial_view_state=pdk.ViewState(latitude=centre[0], longitude=centre[1], zoom=zoom),
+                                 tooltip={"text": "{name}\nscore {score}"}), height=height)
+        return
+    w = 1000
+    lats, lons = [p["lat"] for p in points], [p["lon"] for p in points]
+    span = max(max(lats) - min(lats), (max(lons) - min(lons)) * height / w, 0.01) * 1.25
+    lat0, lon0 = (max(lats) + min(lats)) / 2, (max(lons) + min(lons)) / 2
+    xy = lambda la, lo: (w / 2 + (lo - lon0) / span * height, height / 2 - (la - lat0) / span * height)
+    grid = "".join(f"<line x1='{x}' y1='0' x2='{x}' y2='{height}' stroke='#e2e8f0'/>" for x in range(0, w, 50)) + \
+        "".join(f"<line x1='0' y1='{y}' x2='{w}' y2='{y}' stroke='#e2e8f0'/>" for y in range(0, height, 50))
+    dots = []
+    for p in points:
+        x, y = xy(p["lat"], p["lon"])
+        c = "#%02x%02x%02x" % tuple(p["colour"])
+        label = f"{esc(p['name'])} · {esc(p['score'])}" if len(points) <= 8 else esc(p["score"])
+        dots.append(f"<circle cx='{x:.0f}' cy='{y:.0f}' r='9' fill='{c}' stroke='white' stroke-width='2.5'/>"
+                    f"<text x='{x + 14:.0f}' y='{y + 5:.0f}' font-size='14' font-family='Inter, sans-serif' "
+                    f"fill='#0f172a' font-weight='600'>{label}</text>")
+    st.markdown(f"<div class='card' style='padding:0;overflow:hidden'><svg viewBox='0 0 {w} {height}' width='100%' "
+                f"style='display:block;background:#f8fafc'>{grid}{''.join(dots)}</svg></div>", unsafe_allow_html=True)
+
+
 def chip(text: str, kind: str = "none") -> str:
     return f"<span class='chip {kind}'>{esc(text)}</span>"
 
@@ -235,12 +286,29 @@ ss.setdefault("places_token", 0)
 ss.setdefault("profile", "wheelchair")
 ss.setdefault("page", "place")          # "place" | "compare"
 ss.setdefault("compare", [])            # location ids picked for the compare view
+ss.setdefault("a11y", False)            # high contrast + large text
+if not ss.get("_from_url"):             # a shared link: ?place=<id> or ?page=photo
+    ss._from_url = True
+    if st.query_params.get("place"):
+        ss.location_id = st.query_params["place"]
+    if st.query_params.get("page") in ("photo", "compare"):
+        ss.page = st.query_params["page"]
 
 
 def select(location_id: str | None):
     ss.location_id = location_id
     ss.report = None
     ss.page = "place"
+    st.query_params.clear()
+    if location_id:
+        st.query_params["place"] = location_id
+
+
+def open_photo():
+    ss.page = "photo"
+    st.query_params.clear()
+    st.query_params["page"] = "photo"
+    st.rerun()
 
 
 def open_compare(ids: list[str], replace: bool = False):
@@ -284,13 +352,17 @@ with st.sidebar:
                  help="Personal accessibility profile: the same evidence, weighted for what matters to you.")
     if PROFILES[ss.profile].get("description"):
         st.caption(PROFILES[ss.profile]["description"])
-    assessed.sort(key=lambda p: (-(for_profile(p)[0] or 0), p["name"].lower()))
+    assessed.sort(key=lambda p: (for_profile(p)[2] == "insufficient", -(for_profile(p)[0] or 0), p["name"].lower()))
     n1, n2 = st.columns(2)
     if n1.button("← Home", use_container_width=True):
         select(None)
         st.rerun()
     if n2.button("⚖ Compare", use_container_width=True, type="primary" if ss.page == "compare" else "secondary"):
         open_compare([ss.location_id] if ss.location_id else [])
+    if st.button("📷 Photo check", use_container_width=True, type="primary" if ss.page == "photo" else "secondary",
+                 help="Upload or take a photo of an entrance: our photo model checks it live"):
+        open_photo()
+    st.toggle("High contrast & large text", key="a11y", help="Bigger text, stronger colours and focus outlines")
     categories = sorted({p["category"] for p in assessed})
     chosen = st.selectbox("Assessed places", ["All categories"] + categories,
                           format_func=lambda c: c if c == "All categories" else
@@ -309,7 +381,7 @@ with st.sidebar:
 
 
 # ── header + search (every page) ───────────────────────────────────────
-if ss.location_id is None and ss.page != "compare":
+if ss.location_id is None and ss.page not in ("compare", "photo"):
     st.markdown("""<div class="hero"><h1>♿ AccessMap AI</h1>
 <p>Evidence-based accessibility for places in Pune — for wheelchair users, elderly visitors and parents with
 strollers: map data, web text and photos read by our own models, checked against India's national accessibility
@@ -345,17 +417,23 @@ def home():
     if not assessed:
         st.info("No places assessed yet: search for one above.")
         return
+    examples = [p for p in assessed if p.get("evidence_level") not in (None, "insufficient")][:4]
+    if examples:
+        cols = st.columns([0.6] + [1] * len(examples) + [1.3])
+        cols[0].markdown("<div class='muted' style='padding-top:8px'>Try:</div>", unsafe_allow_html=True)
+        for col, p in zip(cols[1:], examples):
+            if col.button(p["name"], key=f"try_{p['location_id']}", use_container_width=True):
+                select(p["location_id"])
+                st.rerun()
+        if cols[-1].button("📷 Check a photo", use_container_width=True, key="try_photo"):
+            open_photo()
     st.markdown("#### Assessed places")
     points = [{"name": p["name"], "lat": p["latitude"], "lon": p["longitude"],
                "score": score_text(p),
                "colour": [int(BAND_COLOUR[band(for_profile(p)[0], for_profile(p)[2])][i:i + 2], 16)
-                          for i in (1, 3, 5)]} for p in assessed]
-    layer = pdk.Layer("ScatterplotLayer", data=points, get_position="[lon, lat]", get_fill_color="colour",
-                      get_radius=180, radius_min_pixels=6, pickable=True, opacity=0.85)
+                          for i in (1, 3, 5)], "r": 180} for p in assessed]
     centre = (sum(p["lat"] for p in points) / len(points), sum(p["lon"] for p in points) / len(points))
-    st.pydeck_chart(pdk.Deck(layers=[layer], map_provider="carto", map_style="light",
-                             initial_view_state=pdk.ViewState(latitude=centre[0], longitude=centre[1], zoom=11.3),
-                             tooltip={"text": "{name}\nscore {score}"}), height=380)
+    place_map(points, centre, 11.3, 380)
     st.caption("🟢 65+  ·  🟠 55–65  ·  🔴 below 55  ·  ⚪ not enough evidence for a score")
 
     best = [p for p in assessed if p.get("evidence_level") not in (None, "insufficient")][:6]
@@ -405,7 +483,8 @@ def header(report):
         photos = report.get("photos") or []
         stats = [(ev.get("osm_tag_count", 0), "map tags"),
                  (ev.get("sentences_read") or ev.get("snippet_count", 0), "sentences read"),
-                 (sum(p["kept"] for p in photos) if photos else ev.get("image_count", 0), "photos analysed"),
+                 (sum(p["kept"] for p in photos) if report.get("photos") is not None else ev.get("image_count", 0),
+                  "photos analysed"),
                  (len(report.get("explanations") or []), "guideline clauses")]
         cols = st.columns(4)
         for col, (v, label) in zip(cols, stats):
@@ -421,6 +500,13 @@ def header(report):
         st.link_button("⬇ PDF report", f"{API}/locations/{loc['location_id']}/report.pdf", use_container_width=True)
         if st.button("⚖ Compare with others", use_container_width=True, key="to_compare"):
             open_compare([loc["location_id"]])
+        st.link_button("🧭 Directions", "https://www.google.com/maps/dir/?api=1&destination="
+                       f"{loc['latitude']},{loc['longitude']}", use_container_width=True)
+
+    if report.get("summary"):
+        st.markdown(f"<div class='card' style='border-left:4px solid #0f766e'><b>In short:</b> "
+                    f"{esc(report['summary'])}<div class='muted' style='margin-top:4px'>🔗 The address of this "
+                    f"page links straight to this place: copy it to share.</div></div>", unsafe_allow_html=True)
 
     rec = report.get("recommendation") or {}
     if rec.get("triggered"):
@@ -547,6 +633,34 @@ def feedback_form(report, features):
             st.success(msg)
 
 
+def fixes_tab(report):
+    loc = report["location"]
+    try:
+        plan = call("GET", f"/locations/{loc['location_id']}/fixes", params={"profile": ss.profile}, timeout=60)
+    except BackendError as e:
+        st.error(str(e))
+        return
+    if not plan["fixes"]:
+        st.success("Nothing to fix: every feature is present or confirmed absent as a barrier.")
+        return
+    st.markdown(f"<div class='card' style='border-left:4px solid #0f766e'>🛠️ <b>For the owner:</b> fixing the items "
+                f"below would raise the score for {esc(plan['profile_label'].lower())} from "
+                f"<b>{plan['current_score']:.0f}</b> to about <b>{plan['potential_score']:.0f}</b>. Each gain is "
+                f"computed by re-scoring the place with that fix confirmed; the requirement is quoted from the "
+                f"Harmonised Guidelines 2021.</div>", unsafe_allow_html=True)
+    kinds = {"barrier": "bad", "missing": "bad", "unclear": "mid", "unknown": "none"}
+    for fx in plan["fixes"]:
+        req = fx.get("requirement") or {}
+        quote = (f"<div class='ev'>📘 <b>Guideline {esc(req['clause'])}:</b> <span class='quote'>“{esc(req['quote'])}”"
+                 f"</span></div>") if req else ""
+        gain = chip(f"+{fx['gain']:.0f} points", "good") if fx["gain"] >= 0.5 else chip("no score change", "outline")
+        st.markdown(f"<div class='card feature {kinds[fx['problem']]}'><b>{esc(fx['label'])}</b> "
+                    f"{chip(fx['problem_label'], kinds[fx['problem']])}{gain}"
+                    f"<div style='margin-top:6px'>{esc(fx['action'])}</div>{quote}</div>", unsafe_allow_html=True)
+    st.caption("Items marked 'not known' have no evidence either way: check them on site first. Gains depend on the "
+               "profile chosen in the sidebar (a stroller does not need accessible seating, for example).")
+
+
 BOX_COLOURS = {"ramp": (22, 163, 74), "stairs": (220, 38, 38), "handrail": (37, 99, 235), "lift": (147, 51, 234),
                "escalator": (100, 116, 139), "wheelchair_symbol": (14, 165, 233),
                "accessible_parking_sign": (234, 179, 8), "door": (249, 115, 22)}
@@ -638,12 +752,7 @@ def nearby_tab(report):
                "score": score_text(report["scoring"]), "colour": [220, 38, 38], "r": 150}]
     points += [{"name": a["name"], "lat": a["latitude"], "lon": a["longitude"],
                 "score": score_text(a), "colour": [15, 118, 110], "r": 120} for a in alts]
-    layer = pdk.Layer("ScatterplotLayer", data=points, get_position="[lon, lat]", get_fill_color="colour",
-                      get_radius="r", radius_min_pixels=7, pickable=True)
-    st.pydeck_chart(pdk.Deck(layers=[layer], map_provider="carto", map_style="light",
-                             initial_view_state=pdk.ViewState(latitude=loc["latitude"], longitude=loc["longitude"],
-                                                              zoom=12),
-                             tooltip={"text": "{name}\nscore {score}"}), height=320)
+    place_map(points, (loc["latitude"], loc["longitude"]), 12, 320)
     st.caption("🔴 this place · 🟢 suggestions")
 
     if alts:
@@ -760,6 +869,17 @@ def how_tab(report):
                                       f"{r['mean_distance_km']:.1f} km away" if r.get("suggestions") else "none found")})
         if rows:
             st.dataframe(rows, hide_index=True, use_container_width=True)
+    bench = facts.get("benchmark")
+    if bench:
+        st.markdown(f"#### What each agent adds — {bench['places']} benchmark places re-scored with more and more evidence")
+        st.dataframe([{"Evidence used": a["step"], "Places with a score": f"{a['places_with_a_score']}/{a['places']}",
+                       "Features settled per place": a["features_settled_per_place"],
+                       "Mean confidence": f"{a['mean_confidence']}%",
+                       "Scores moved": "-" if a["scores_moved"] is None else a["scores_moved"]}
+                      for a in bench["ablation"]], hide_index=True, use_container_width=True)
+        if bench.get("speed"):
+            st.dataframe([{"Agent": x["agent"], "Median seconds": x["median_s"], "Max seconds": x["max_s"]}
+                          for x in bench["speed"]], hide_index=True, use_container_width=True)
     with st.expander("What each source said for this place"):
         for source, status in (report["evidence"].get("sources") or {}).items():
             st.write(f"**{source}**: {status}")
@@ -915,7 +1035,82 @@ def compare_page():
                "unknown = no evidence either way, never counted as absent. Switch the profile in the sidebar to "
                "re-rank for a different visitor.")
 
+# ── photo check page ────────────────────────────────────────────────────
+def photo_page():
+    st.markdown("## 📷 Photo check")
+    st.markdown("<div class='muted'>Take or upload a photo of an entrance, ramp, staircase, lift or parking area. "
+                "Our photo model checks it live (quality check → CLIP scene filter → YOLOv8 fine-tuned on "
+                "accessibility datasets) and quotes what the guidelines require. The photo is not stored.</div>",
+                unsafe_allow_html=True)
+    how = st.radio("Photo", ["Upload a photo", "Use the camera"], horizontal=True, label_visibility="collapsed")
+    file = (st.file_uploader("Photo", type=["jpg", "jpeg", "png", "webp"], label_visibility="collapsed")
+            if how == "Upload a photo" else st.camera_input("Take a photo", label_visibility="collapsed"))
+    if file is None:
+        return
+    data = file.getvalue()
+    key = hashlib.sha1(data).hexdigest()
+    if ss.get("photo_key") != key:
+        with st.spinner("Running the photo model…"):
+            try:
+                ss.photo_result = call("POST", "/photo-check", timeout=120,
+                                       json={"image_base64": base64.b64encode(data).decode()})
+            except BackendError as e:
+                st.error(str(e))
+                return
+        ss.photo_key = key
+    res = ss.photo_result
+    left, right = st.columns([1.3, 1])
+    with left:
+        try:
+            st.image(with_boxes(data, res["detections"]), use_container_width=True)
+        except Exception:
+            st.image(data, use_container_width=True)
+    with right:
+        if not res["kept"]:
+            st.warning(f"This photo cannot be used: {res['reason']}.")
+            return
+        st.markdown(chip(f"scene: {res.get('scene') or 'unknown'}", "outline")
+                    + "".join(chip(f"{d['label'].replace('_', ' ')} {d['confidence']:.0%}", "brand")
+                              for d in res["detections"]), unsafe_allow_html=True)
+        if not res["findings"]:
+            st.info("No accessibility feature recognised in this photo.")
+        for f in res["findings"]:
+            barrier = f["feature"] == "stairs" or (f["feature"] == "accessible_entrance" and not f["detected"])
+            kind = "bad" if barrier else "good"
+            word = "seen" if f["detected"] else "not step-free"
+            req = f.get("requirement") or {}
+            quote = (f"<div class='ev'>📘 <b>Guideline {esc(req['clause'])}:</b> <span class='quote'>"
+                     f"“{esc(req['quote'])}”</span></div>") if req else ""
+            st.markdown(f"<div class='card feature {kind}'><b>{esc(f['label'])}</b> {chip(word, kind)}"
+                        f"<span class='muted'>{esc(f['what'])} · {f['confidence']:.0%}</span>{quote}</div>",
+                        unsafe_allow_html=True)
+    if res["findings"] and assessed:
+        names = {p["location_id"]: p["name"] for p in assessed}
+        default = list(names).index(ss.location_id) + 1 if ss.location_id in names else 0
+        with st.container(border=True):
+            st.markdown("**Is this a photo of a place in AccessMap?** <span class='muted'>Its findings are added as a "
+                        "visitor report and the place is re-scored at once.</span>", unsafe_allow_html=True)
+            c1, c2 = st.columns([2, 1])
+            target = c1.selectbox("Place", [None] + list(names), index=default, label_visibility="collapsed",
+                                  format_func=lambda i: "Choose the place…" if i is None else names[i])
+            if c2.button("Add as evidence", type="primary", use_container_width=True, disabled=target is None):
+                try:
+                    out = call("POST", "/photo-check", timeout=120, json={
+                        "image_base64": base64.b64encode(data).decode(), "location_id": target,
+                        "add_as_evidence": True})
+                except BackendError as e:
+                    st.error(str(e))
+                else:
+                    new = out["assessment"]["scoring"]["overall_score"]
+                    st.success(f"Added to {out['added_to']}: the place now scores {new:.0f}.")
+                    ss.places_token += 1
+                    ss.report = None
+
+
 # ── page ────────────────────────────────────────────────────────────────
+if ss.page == "photo":
+    photo_page()
+    st.stop()
 if ss.page == "compare":
     compare_page()
     st.stop()
@@ -945,16 +1140,18 @@ if report is None or report["location"]["location_id"] != ss.location_id:
     ss.report = report
 
 header(report)
-tabs = st.tabs(["Overview", "Evidence", "Photos", "Guidelines", "Nearby", "How it works"])
+tabs = st.tabs(["Overview", "Evidence", "What to fix", "Photos", "Guidelines", "Nearby", "How it works"])
 with tabs[0]:
     overview_tab(report)
 with tabs[1]:
     evidence_tab(report)
 with tabs[2]:
-    photos_tab(report)
+    fixes_tab(report)
 with tabs[3]:
-    guidelines_tab(report)
+    photos_tab(report)
 with tabs[4]:
-    nearby_tab(report)
+    guidelines_tab(report)
 with tabs[5]:
+    nearby_tab(report)
+with tabs[6]:
     how_tab(report)

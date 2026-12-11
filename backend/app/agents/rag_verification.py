@@ -168,6 +168,29 @@ def _citation(c: Clause) -> GuidelineCitation:
     )
 
 
+_requirements: dict = {}
+
+
+def requirement(feature: str, category: str = "", retriever: HybridRetriever | None = None) -> dict | None:
+    """The guideline's own requirement for one feature, quoted word for word:
+    {"clause", "quote", "source"} (None when nothing fits). Used by the owner's
+    "what to fix" list and the photo check. Cached per retriever."""
+    if feature not in FEATURES:
+        return None
+    retriever = retriever or get_retriever()
+    key = (id(retriever), feature, category)
+    if key not in _requirements:
+        clauses = retriever.for_feature(feature, category, CLAUSES_PER_FEATURE)
+        picked = requirement_sentences(REQUIREMENT_QUERIES[feature], clauses, retriever.reranker, n=1) if clauses else []
+        if picked:
+            quote, clause = picked[0]
+            _requirements[key] = {"clause": clause.id, "quote": _clip(quote, MAX_QUOTE_CHARS),
+                                  "source": _citation(clause).source}
+        else:
+            _requirements[key] = None
+    return _requirements[key]
+
+
 # ── the agent ─────────────────────────────────────────────────────────────
 def verify_against_guidelines(input: RAGVerificationInput, retriever: HybridRetriever | None = None) -> RAGVerificationOutput:
     try:

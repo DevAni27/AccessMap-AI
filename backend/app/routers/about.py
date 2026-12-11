@@ -13,6 +13,7 @@ TEXT_RESULTS = BACKEND / "data" / "text_dataset" / "results.json"
 YOLO_META = BACKEND / "models" / "yolo" / "meta.json"
 RETRIEVAL_EVAL = BACKEND / "data" / "guidelines" / "retrieval_eval.md"
 EVALUATION = BACKEND / "data" / "evaluation_report.json"        # written by scripts/evaluate.py
+BENCHMARK = BACKEND / "data" / "benchmark_report.json"          # written by scripts/benchmark.py
 
 router = APIRouter(prefix="/about", tags=["about"])
 
@@ -71,4 +72,4 @@ def retrieval() -> list[dict] | None:
 @router.get("/models")
 def models():
     return {"text_model": text_model(), "photo_model": photo_model(), "retrieval": retrieval(),
-            "evaluation": _json(EVALUATION)}
+            "evaluation": _json(EVALUATION), "benchmark": _json(BENCHMARK)}

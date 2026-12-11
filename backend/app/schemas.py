@@ -106,6 +106,7 @@ class AssessmentReport(BaseModel):
 class AssessmentResponse(AssessmentReport):
     assessment_id: int
     cached: bool            # True when an earlier stored assessment was reused
+    summary: str = ""       # one plain-language paragraph: why this score
 
 
 class AssessRequest(BaseModel):

@@ -1,0 +1,76 @@
+{
+ "places": 20,
+ "ablation": [
+  {
+   "step": "Map tags only (OpenStreetMap)",
+   "places_with_a_score": 1,
+   "places": 20,
+   "mean_confidence": 1.2,
+   "features_settled_per_place": 0.1,
+   "scores_moved": null
+  },
+  {
+   "step": "+ web text (text model)",
+   "places_with_a_score": 14,
+   "places": 20,
+   "mean_confidence": 17.9,
+   "features_settled_per_place": 1.8,
+   "scores_moved": 16
+  },
+  {
+   "step": "+ photos (photo model)",
+   "places_with_a_score": 14,
+   "places": 20,
+   "mean_confidence": 18.4,
+   "features_settled_per_place": 1.9,
+   "scores_moved": 3
+  },
+  {
+   "step": "+ visitor reports",
+   "places_with_a_score": 14,
+   "places": 20,
+   "mean_confidence": 18.4,
+   "features_settled_per_place": 1.9,
+   "scores_moved": 0
+  }
+ ],
+ "speed": [
+  {
+   "agent": "Web evidence retrieval",
+   "runs": 20,
+   "median_s": 0.06,
+   "max_s": 0.17
+  },
+  {
+   "agent": "Image analysis",
+   "runs": 20,
+   "median_s": 11.76,
+   "max_s": 70.94
+  },
+  {
+   "agent": "Text analysis",
+   "runs": 20,
+   "median_s": 1.48,
+   "max_s": 14.92
+  },
+  {
+   "agent": "Evidence fusion & scoring",
+   "runs": 20,
+   "median_s": 0.0,
+   "max_s": 0.0
+  },
+  {
+   "agent": "Guideline RAG",
+   "runs": 20,
+   "median_s": 2.62,
+   "max_s": 11.17
+  },
+  {
+   "agent": "Recommendation",
+   "runs": 13,
+   "median_s": 0.56,
+   "max_s": 0.68
+  }
+ ],
+ "note": "Re-scored from the stored observations of each place's latest assessment. Evidence retrieval time is near 0 when an assessment reused stored evidence."
+}
